@@ -1,0 +1,540 @@
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Ping — WhatsApp-inspired chat design system.
+ *
+ * The @theme inline block maps CSS custom properties to Tailwind utility
+ * classes (e.g. --color-primary -> bg-primary, text-primary).
+ * All colors use oklch. Light and dark palettes are both first-class.
+ */
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-4xl: calc(var(--radius) + 16px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-foreground: var(--surface-foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Chat-specific semantic tokens */
+  --color-panel: var(--panel);
+  --color-panel-foreground: var(--panel-foreground);
+  --color-chat-bg: var(--chat-bg);
+  --color-chat-background: var(--chat-bg);
+  --color-bubble-in: var(--bubble-in);
+  --color-bubble-in-foreground: var(--bubble-in-foreground);
+  --color-bubble-out: var(--bubble-out);
+  --color-bubble-out-foreground: var(--bubble-out-foreground);
+  --color-online: var(--online);
+  --color-tick-read: var(--tick-read);
+  --color-system-bubble: var(--system-bubble);
+  --color-icon: var(--icon);
+  --color-icon-muted: var(--icon-muted);
+
+  /* Animations */
+  --animate-message-in: message-in 0.18s cubic-bezier(0.21, 1.02, 0.73, 1);
+  --animate-typing-dot: typing-dot 1.2s infinite ease-in-out;
+  --animate-fade-in: fade-in 0.2s ease-out;
+  --animate-slide-in-right: slide-in-right 0.25s cubic-bezier(0.21, 1.02, 0.73, 1);
+  --animate-pulse-ring: pulse-ring 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans",
+    sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+}
+
+@keyframes message-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes typing-dot {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--online) 45%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 8px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+:root {
+  --radius: 0.75rem;
+
+  /* Light theme — warm WhatsApp-like neutrals with brand green */
+  --background: oklch(0.93 0.045 82);
+  --foreground: oklch(0.215 0.018 213);
+  --surface: oklch(0.97 0.025 85);
+  --surface-foreground: oklch(0.215 0.018 213);
+  --card: oklch(0.97 0.025 85);
+  --card-foreground: oklch(0.215 0.018 213);
+  --popover: oklch(0.97 0.025 85);
+  --popover-foreground: oklch(0.215 0.018 213);
+  --primary: oklch(0.696 0.124 167.5);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.9 0.03 82);
+  --secondary-foreground: oklch(0.215 0.018 213);
+  --muted: oklch(0.91 0.025 82);
+  --muted-foreground: oklch(0.58 0.02 215);
+  --accent: oklch(0.9 0.03 82);
+  --accent-foreground: oklch(0.215 0.018 213);
+  --destructive: oklch(0.577 0.215 27.3);
+  --destructive-foreground: oklch(1 0 0);
+  --border: oklch(0.86 0.025 82);
+  --input: oklch(0.86 0.025 82);
+  --ring: oklch(0.696 0.124 167.5);
+  --icon: oklch(0.35 0.018 80);
+  --icon-muted: oklch(0.58 0.02 215);
+  --chart-1: oklch(0.696 0.124 167.5);
+  --chart-2: oklch(0.75 0.11 230);
+  --chart-3: oklch(0.58 0.02 215);
+  --chart-4: oklch(0.828 0.189 84.4);
+  --chart-5: oklch(0.769 0.188 70.1);
+  --sidebar: oklch(0.95 0.035 82);
+  --sidebar-foreground: oklch(0.215 0.018 213);
+  --sidebar-primary: oklch(0.696 0.124 167.5);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.9 0.03 82);
+  --sidebar-accent-foreground: oklch(0.215 0.018 213);
+  --sidebar-border: oklch(0.86 0.025 82);
+  --sidebar-ring: oklch(0.696 0.124 167.5);
+
+  /* Chat surfaces (light) */
+  --panel: oklch(0.945 0.035 82);
+  --panel-foreground: oklch(0.215 0.018 213);
+  --chat-bg: oklch(0.93 0.045 82);
+  --bubble-in: oklch(1 0 0);
+  --bubble-in-foreground: oklch(0.215 0.018 213);
+  --bubble-out: oklch(0.935 0.075 141);
+  --bubble-out-foreground: oklch(0.215 0.018 213);
+  --online: oklch(0.75 0.19 152);
+  --tick-read: oklch(0.72 0.11 235);
+  --system-bubble: oklch(0.92 0.02 90);
+}
+
+.dark {
+  --background: oklch(0.19 0.008 68);
+  --foreground: oklch(0.935 0.01 85);
+  --surface: oklch(0.245 0.008 68);
+  --surface-foreground: oklch(0.935 0.01 85);
+  --card: oklch(0.245 0.008 68);
+  --card-foreground: oklch(0.935 0.01 85);
+  --popover: oklch(0.285 0.009 68);
+  --popover-foreground: oklch(0.935 0.01 85);
+  --primary: oklch(0.696 0.124 167.5);
+  --primary-foreground: oklch(0.175 0.012 220);
+  --secondary: oklch(0.3 0.008 68);
+  --secondary-foreground: oklch(0.935 0.01 85);
+  --muted: oklch(0.29 0.008 68);
+  --muted-foreground: oklch(0.68 0.015 80);
+  --accent: oklch(0.32 0.009 68);
+  --accent-foreground: oklch(0.935 0.01 85);
+  --destructive: oklch(0.62 0.19 23);
+  --destructive-foreground: oklch(0.935 0.01 85);
+  --border: oklch(1 0 0 / 8%);
+  --input: oklch(1 0 0 / 12%);
+  --ring: oklch(0.696 0.124 167.5);
+  --icon: oklch(0.88 0.012 82);
+  --icon-muted: oklch(0.68 0.015 80);
+  --chart-1: oklch(0.696 0.124 167.5);
+  --chart-2: oklch(0.72 0.11 235);
+  --chart-3: oklch(0.665 0.02 212);
+  --chart-4: oklch(0.769 0.188 70.1);
+  --chart-5: oklch(0.645 0.246 16.4);
+  --sidebar: oklch(0.19 0.008 68);
+  --sidebar-foreground: oklch(0.935 0.01 85);
+  --sidebar-primary: oklch(0.696 0.124 167.5);
+  --sidebar-primary-foreground: oklch(0.175 0.012 220);
+  --sidebar-accent: oklch(0.32 0.009 68);
+  --sidebar-accent-foreground: oklch(0.935 0.01 85);
+  --sidebar-border: oklch(1 0 0 / 8%);
+  --sidebar-ring: oklch(0.696 0.124 167.5);
+
+  /* Chat surfaces (dark) */
+  --panel: oklch(0.225 0.008 68);
+  --panel-foreground: oklch(0.935 0.01 85);
+  --chat-bg: oklch(0.18 0.007 68);
+  --bubble-in: oklch(0.275 0.008 68);
+  --bubble-in-foreground: oklch(0.935 0.01 85);
+  --bubble-out: oklch(0.405 0.065 172);
+  --bubble-out-foreground: oklch(0.935 0.01 85);
+  --online: oklch(0.75 0.19 152);
+  --tick-read: oklch(0.72 0.11 235);
+  --system-bubble: oklch(0.3 0.02 95);
+}
+
+/* Accent palettes come after both base palettes so dark mode cannot override them. */
+[data-accent="green"] {
+  --primary: oklch(0.696 0.124 167.5);
+  --ring: oklch(0.696 0.124 167.5);
+  --sidebar-primary: oklch(0.696 0.124 167.5);
+}
+[data-accent="blue"] {
+  --primary: oklch(0.62 0.19 250);
+  --ring: oklch(0.62 0.19 250);
+  --sidebar-primary: oklch(0.62 0.19 250);
+}
+[data-accent="purple"] {
+  --primary: oklch(0.58 0.22 295);
+  --ring: oklch(0.58 0.22 295);
+  --sidebar-primary: oklch(0.58 0.22 295);
+}
+[data-accent="orange"] {
+  --primary: oklch(0.68 0.18 55);
+  --ring: oklch(0.68 0.18 55);
+  --sidebar-primary: oklch(0.68 0.18 55);
+}
+[data-accent="pink"] {
+  --primary: oklch(0.64 0.2 350);
+  --ring: oklch(0.64 0.2 350);
+  --sidebar-primary: oklch(0.64 0.2 350);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background-color: color-mix(in oklab, var(--primary) 30%, transparent);
+  }
+}
+
+/* Subtle doodle-style wallpaper for the chat area */
+@utility chat-wallpaper {
+  background-color: var(--chat-bg);
+  background-image: radial-gradient(
+    circle at 1px 1px,
+    color-mix(in oklab, var(--foreground) 5%, transparent) 1px,
+    transparent 0
+  );
+  background-size: 22px 22px;
+}
+
+:root[data-chat-background="linen"] {
+  --chat-bg: oklch(0.91 0.025 75);
+}
+:root[data-chat-background="sage"] {
+  --chat-bg: oklch(0.91 0.035 145);
+}
+:root[data-chat-background="dusk"] {
+  --chat-bg: oklch(0.9 0.025 260);
+}
+.dark[data-chat-background="linen"] {
+  --chat-bg: oklch(0.22 0.009 68);
+}
+.dark[data-chat-background="sage"] {
+  --chat-bg: oklch(0.22 0.012 150);
+}
+.dark[data-chat-background="dusk"] {
+  --chat-bg: oklch(0.22 0.012 260);
+}
+
+:root[data-chat-background="custom"] {
+  --chat-bg: var(--chat-custom-bg);
+}
+
+:root[data-chat-background="custom"] .chat-wallpaper {
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--foreground) 2%, transparent),
+    transparent 45%,
+    color-mix(in oklab, var(--foreground) 2%, transparent)
+  );
+  background-size: 100% 100%;
+}
+
+:root[data-message-style="compact"] .message-bubble {
+  padding-top: 0.375rem;
+  padding-bottom: 0.375rem;
+}
+:root[data-message-style="compact"] .chat-wallpaper > .mx-auto {
+  gap: 0.25rem;
+}
+:root[data-message-corners="soft"] .message-bubble {
+  border-radius: 0.75rem !important;
+}
+
+.appearance-preview {
+  --preview-bg: var(--chat-bg);
+  --preview-card: var(--card);
+  --preview-fg: var(--foreground);
+  --preview-border: var(--border);
+  --preview-in: var(--bubble-in);
+  --preview-out: var(--bubble-out);
+  background-color: var(--preview-bg);
+  color: var(--preview-fg);
+  background-image: radial-gradient(
+    circle at 1px 1px,
+    color-mix(in oklab, var(--preview-fg) 5%, transparent) 1px,
+    transparent 0
+  );
+  background-size: 22px 22px;
+}
+.appearance-preview[data-preview-theme="light"] {
+  --preview-bg: oklch(0.93 0.045 82);
+  --preview-card: oklch(0.97 0.025 85);
+  --preview-fg: oklch(0.215 0.018 213);
+  --preview-border: oklch(0.86 0.025 82);
+  --preview-in: oklch(1 0 0);
+  --preview-out: oklch(0.935 0.075 141);
+}
+.appearance-preview[data-preview-theme="dark"] {
+  --preview-bg: oklch(0.19 0.008 68);
+  --preview-card: oklch(0.245 0.008 68);
+  --preview-fg: oklch(0.935 0.01 85);
+  --preview-border: oklch(1 0 0 / 12%);
+  --preview-in: oklch(0.275 0.008 68);
+  --preview-out: oklch(0.405 0.065 172);
+}
+.appearance-preview[data-preview-theme="system"] {
+  --preview-bg: var(--chat-bg);
+  --preview-card: var(--card);
+  --preview-fg: var(--foreground);
+  --preview-border: var(--border);
+  --preview-in: var(--bubble-in);
+  --preview-out: var(--bubble-out);
+}
+.appearance-preview[data-preview-wallpaper="linen"] {
+  --preview-bg: oklch(0.91 0.025 75);
+}
+.appearance-preview[data-preview-wallpaper="sage"] {
+  --preview-bg: oklch(0.91 0.035 145);
+}
+.appearance-preview[data-preview-wallpaper="dusk"] {
+  --preview-bg: oklch(0.9 0.025 260);
+}
+.appearance-preview[data-preview-wallpaper="custom"] {
+  --preview-bg: var(--preview-custom-bg);
+}
+.appearance-preview .preview-in {
+  background: var(--preview-in);
+  color: var(--preview-fg);
+}
+.appearance-preview .preview-out {
+  background: var(--preview-out);
+  color: var(--preview-fg);
+}
+.appearance-preview[data-preview-spacing="compact"] .preview-messages {
+  gap: 0.25rem;
+}
+.appearance-preview[data-preview-corners="soft"] .message-bubble {
+  border-radius: 0.75rem !important;
+}
+.appearance-preview[data-preview-accent="green"],
+.theme-choice-preview[data-theme-preview] {
+  --preview-accent: oklch(0.696 0.124 167.5);
+}
+.appearance-preview[data-preview-accent="blue"] {
+  --preview-accent: oklch(0.62 0.19 250);
+}
+.appearance-preview[data-preview-accent="purple"] {
+  --preview-accent: oklch(0.58 0.22 295);
+}
+.appearance-preview[data-preview-accent="orange"] {
+  --preview-accent: oklch(0.72 0.17 55);
+}
+.appearance-preview[data-preview-accent="pink"] {
+  --preview-accent: oklch(0.66 0.2 5);
+}
+.appearance-preview .preview-accent,
+.appearance-preview .preview-avatar,
+.theme-choice-preview .preview-accent {
+  background: var(--preview-accent, var(--primary));
+}
+.theme-choice-preview[data-theme-preview="light"] .preview-accent {
+  background: oklch(0.696 0.124 167.5);
+}
+.theme-choice-preview[data-theme-preview="dark"] .preview-accent {
+  background: oklch(0.696 0.124 167.5);
+}
+.theme-choice-preview[data-theme-preview="system"] .preview-accent {
+  background: var(--primary);
+}
+.appearance-preview[data-preview-theme="light"],
+.appearance-preview[data-preview-theme="dark"] {
+  background-color: var(--preview-bg);
+}
+.theme-choice-preview {
+  background: var(--preview-card, var(--card));
+  color: var(--preview-fg, var(--foreground));
+}
+.theme-choice-preview[data-theme-preview="light"] {
+  --preview-card: oklch(0.97 0.025 85);
+  --preview-fg: oklch(0.215 0.018 213);
+}
+.theme-choice-preview[data-theme-preview="dark"] {
+  --preview-card: oklch(0.245 0.008 68);
+  --preview-fg: oklch(0.935 0.01 85);
+}
+.theme-choice-preview[data-theme-preview="system"] {
+  --preview-card: var(--card);
+  --preview-fg: var(--foreground);
+}
+
+/* Slim, theme-aware scrollbars for chat panels */
+@utility chat-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--foreground) 22%, transparent) transparent;
+
+  &::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  &::-webkit-scrollbar-thumb {
+    background-color: color-mix(in oklab, var(--foreground) 22%, transparent);
+    border-radius: 9999px;
+  }
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+/* Typing indicator dots: apply animation + stagger via nth-child */
+@utility typing-dots {
+  & > span {
+    animation: var(--animate-typing-dot);
+    display: inline-block;
+  }
+  & > span:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  & > span:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+html[data-text-size="large"] {
+  font-size: 112.5%;
+}
+
+html[data-text-size="larger"] {
+  font-size: 125%;
+}
+
+html[data-high-contrast="true"] {
+  --muted-foreground: oklch(0.42 0.02 215);
+  --border: oklch(0.68 0.025 82);
+  --input: oklch(0.68 0.025 82);
+  --ring: oklch(0.56 0.17 167.5);
+}
+
+html.dark[data-high-contrast="true"] {
+  --muted-foreground: oklch(0.82 0.015 80);
+  --border: oklch(1 0 0 / 28%);
+  --input: oklch(1 0 0 / 35%);
+  --ring: oklch(0.78 0.14 167.5);
+}
+
+html[data-reduced-motion="true"] *,
+html[data-reduced-motion="true"] *::before,
+html[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+  transition-duration: 0.01ms !important;
+}
+
+html[data-focus-indicators="true"] :focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+}
