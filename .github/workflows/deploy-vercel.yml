@@ -30,8 +30,17 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Check environment versions
+        run: |
+          node -v
+          npm -v
+          npx prettier --version
+
       - name: Install dependencies
         run: npm ci
+
+      - name: Check formatting
+        run: npx prettier src/components/chat/appearance-settings.tsx --check
 
       - name: Run lint
         run: npm run lint
