@@ -62,7 +62,14 @@ jobs:
       - name: Verify Vercel authentication
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: npx vercel@latest whoami --token "$VERCEL_TOKEN"
+        run: |
+          echo "Checking token presence..."
+          if [ -z "$VERCEL_TOKEN" ]; then
+          echo "VERCEL_TOKEN is EMPTY"
+            exit 1
+          fi
+            echo "VERCEL_TOKEN is present"
+            npx vercel@65.14.0 whoami --token="$VERCEL_TOKEN" --debug
 
       - name: Link Vercel project
         env:
