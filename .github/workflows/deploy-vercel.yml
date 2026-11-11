@@ -59,11 +59,6 @@ jobs:
             fi
           done
 
-      - name: Verify Vercel authentication
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: npx vercel@latest whoami --token "$VERCEL_TOKEN"
-
       - name: Link Vercel project
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
