@@ -49,3 +49,5 @@ node_modules/
 dist/
 
 src.zip
+.vercel
+.env*
