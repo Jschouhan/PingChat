@@ -1,9 +1,15 @@
-import type { ReactNode } from "react";
+import { useCallback, type ReactNode } from "react";
 
 import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { MessageCircle, Phone, Settings, UsersRound } from "lucide-react";
 
+import { useAuthUser } from "@/hooks/use-auth";
+import { supabase } from "@/integrations/supabase/client";
+import type { ChatOverview } from "@/lib/types";
+import { chatAvatarPath, chatTitle } from "@/lib/chat-utils";
 import { BrandMark } from "./brand";
+import { CallPanel } from "./call-panel";
 import { useLanguage } from "@/lib/language";
 
 type AppSection = "chats" | "calls" | "communities" | "settings";
@@ -20,8 +26,41 @@ const navItems: Array<{
   { section: "settings", label: "settings", to: "/settings", icon: Settings },
 ];
 
-export function AppShell({ active, children }: { active: AppSection; children: ReactNode }) {
+export function AppShell({
+  active,
+  children,
+  excludeCallChatId,
+}: {
+  active: AppSection;
+  children: ReactNode;
+  excludeCallChatId?: string;
+}) {
   const { t } = useLanguage();
+  const onIncomingCallClosed = useCallback(() => undefined, []);
+  const { user } = useAuthUser();
+  const { data: profile } = useQuery({
+    queryKey: ["app-shell-profile", user?.id],
+    enabled: !!user,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id, display_name, avatar_url")
+        .eq("id", user!.id)
+        .single();
+      if (error) throw error;
+      return data;
+    },
+  });
+  const { data: chats = [] } = useQuery({
+    queryKey: ["app-shell-call-chats"],
+    enabled: !!user,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("get_chat_overview");
+      if (error) throw error;
+      return (data ?? []) as ChatOverview[];
+    },
+  });
+
   return (
     <div className="flex h-[100dvh] min-h-0 flex-col overflow-hidden bg-background md:flex-row">
       <nav
@@ -49,6 +88,25 @@ export function AppShell({ active, children }: { active: AppSection; children: R
         </div>
       </nav>
       <main className="order-1 min-h-0 min-w-0 flex-1 md:order-2">{children}</main>
+      {profile
+        ? chats
+            .filter((chat) => chat.chat_id !== excludeCallChatId)
+            .map((chat) => (
+              <CallPanel
+                key={`incoming-${chat.chat_id}`}
+                chatId={chat.chat_id}
+                myId={profile.id}
+                myName={profile.display_name}
+                peerId={chat.other_user_id}
+                peerName={chatTitle(chat)}
+                peerAvatar={
+                  chat.chat_type === "group" ? chatAvatarPath(chat) : chat.other_avatar_url
+                }
+                start={null}
+                onClosed={onIncomingCallClosed}
+              />
+            ))
+        : null}
     </div>
   );
 }

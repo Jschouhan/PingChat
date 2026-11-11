@@ -103,6 +103,29 @@ export interface ChatMessage {
   sender: MessageSender | null;
 }
 
+export interface CallHistory {
+  id: string;
+  chat_id: string;
+  caller_id: string;
+  call_id?: string;
+  receiver_id?: string | null;
+  call_type: "audio" | "video";
+  status:
+    | "ringing"
+    | "answered"
+    | "completed"
+    | "missed"
+    | "declined"
+    | "rejected"
+    | "cancelled"
+    | "failed";
+  started_at: string;
+  connected_at?: string | null;
+  ended_at: string | null;
+  duration_seconds: number;
+  created_at: string;
+}
+
 export interface AppNotification {
   id: string;
   user_id: string;

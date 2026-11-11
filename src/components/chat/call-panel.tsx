@@ -22,6 +22,7 @@ interface CallPanelProps {
   chatId: string;
   myId: string;
   myName: string;
+  peerId: string | null;
   peerName: string;
   peerAvatar: string | null;
   /** Set to start an outgoing call; cleared by onClosed. */
@@ -37,6 +38,14 @@ const ICE = {
 
 /** Human-readable reason a call could not open the requested devices. */
 type MediaProblem = { title: string; detail: string } | null;
+
+function formatCallDuration(totalSeconds: number): string {
+  const minutes = Math.floor(totalSeconds / 60)
+    .toString()
+    .padStart(2, "0");
+  const seconds = (totalSeconds % 60).toString().padStart(2, "0");
+  return `${minutes}:${seconds}`;
+}
 
 function describeMediaError(err: unknown, wanted: CallMode): MediaProblem {
   const name = (err as { name?: string } | null)?.name ?? "";
@@ -123,6 +132,7 @@ export function CallPanel({
   chatId,
   myId,
   myName,
+  peerId,
   peerName,
   peerAvatar,
   start,
@@ -139,18 +149,68 @@ export function CallPanel({
   const [cameraId, setCameraId] = useState<string>("");
   const [micId, setMicId] = useState<string>("");
   const [facing, setFacing] = useState<"user" | "environment">("user");
+  const [callDurationSeconds, setCallDurationSeconds] = useState(0);
 
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const remoteStreamRef = useRef<MediaStream | null>(null);
   const pendingOffer = useRef<RTCSessionDescriptionInit | null>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const remoteAudioRef = useRef<HTMLAudioElement>(null);
+  const channelReadyRef = useRef<Promise<void>>(Promise.resolve());
+  const callIdRef = useRef<string | null>(null);
+  const isCallerRef = useRef(false);
+  const connectedAtRef = useRef<string | null>(null);
+  const finalizedRef = useRef(false);
+  const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
+  const offerRetryTimersRef = useRef<number[]>([]);
 
   const send = useCallback((event: string, payload: unknown) => {
     void channelRef.current?.send({ type: "broadcast", event, payload });
   }, []);
+
+  useEffect(() => {
+    const local = localStreamRef.current;
+    if (localVideoRef.current && local) {
+      localVideoRef.current.srcObject = local;
+      void localVideoRef.current.play().catch(() => undefined);
+    }
+    const remote = remoteStreamRef.current;
+    if (remoteVideoRef.current && remote) {
+      remoteVideoRef.current.srcObject = remote;
+      void remoteVideoRef.current.play().catch(() => undefined);
+    }
+    if (remoteAudioRef.current && remote) {
+      remoteAudioRef.current.srcObject = remote;
+      void remoteAudioRef.current.play().catch(() => undefined);
+    }
+  }, [mode, phase]);
+
+  const clearOfferRetries = useCallback(() => {
+    offerRetryTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    offerRetryTimersRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    if (phase !== "active" || !connectedAtRef.current) {
+      setCallDurationSeconds(0);
+      return;
+    }
+
+    const updateDuration = () => {
+      const connectedAt = connectedAtRef.current;
+      if (connectedAt) {
+        setCallDurationSeconds(
+          Math.max(0, Math.floor((Date.now() - new Date(connectedAt).getTime()) / 1000)),
+        );
+      }
+    };
+    updateDuration();
+    const timer = window.setInterval(updateDuration, 1000);
+    return () => window.clearInterval(timer);
+  }, [phase]);
 
   // Ring while a call is pending: two-tone for incoming, ringback for outgoing.
   useEffect(() => {
@@ -171,23 +231,95 @@ export function CallPanel({
     }
   }, []);
 
+  const recordCall = useCallback(
+    async (callType: CallMode) => {
+      if (callIdRef.current) return true;
+      const { data, error } = await supabase
+        .from("call_history")
+        .insert({
+          chat_id: chatId,
+          caller_id: myId,
+          call_type: callType,
+          status: "ringing",
+          started_at: new Date().toISOString(),
+        })
+        .select("id")
+        .single();
+      if (error) {
+        toast.error(`Could not save call history: ${error.message}`);
+        return true;
+      }
+      callIdRef.current = data.id;
+      isCallerRef.current = true;
+      return true;
+    },
+    [chatId, myId],
+  );
+
+  const markConnected = useCallback(async () => {
+    const callId = callIdRef.current;
+    if (!callId || !isCallerRef.current || connectedAtRef.current) return;
+    const connectedAt = new Date().toISOString();
+    connectedAtRef.current = connectedAt;
+    setCallDurationSeconds(0);
+    const { error } = await supabase
+      .from("call_history")
+      .update({ status: "answered" })
+      .eq("id", callId);
+    if (error) toast.error(`Could not update call history: ${error.message}`);
+  }, []);
+
+  const finalizeCall = useCallback(
+    async (status: "completed" | "missed" | "rejected" | "cancelled" | "failed") => {
+      const callId = callIdRef.current;
+      if (!callId || finalizedRef.current) return;
+      finalizedRef.current = true;
+      if (!isCallerRef.current) return;
+      const endedAt = new Date();
+      const connectedAt = connectedAtRef.current ? new Date(connectedAtRef.current) : null;
+      const duration = connectedAt
+        ? Math.max(0, Math.floor((endedAt.getTime() - connectedAt.getTime()) / 1000))
+        : 0;
+      const persistedStatus =
+        status === "rejected" ? "declined" : status === "cancelled" ? "missed" : status;
+      setCallDurationSeconds(duration);
+      const { error } = await supabase
+        .from("call_history")
+        .update({
+          status: persistedStatus,
+          ended_at: endedAt.toISOString(),
+          duration_seconds: duration,
+        })
+        .eq("id", callId);
+      if (error) toast.error(`Could not save call result: ${error.message}`);
+    },
+    [],
+  );
+
   const cleanup = useCallback(() => {
+    clearOfferRetries();
     pcRef.current?.close();
     pcRef.current = null;
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
     localStreamRef.current = null;
+    remoteStreamRef.current = null;
     pendingOffer.current = null;
+    pendingIceRef.current = [];
     setPhase("idle");
     setMuted(false);
     setCamOff(false);
+    setCallDurationSeconds(0);
     setProblem(null);
     onClosed();
-  }, [onClosed]);
+  }, [clearOfferRetries, onClosed]);
 
   const hangUp = useCallback(() => {
-    send("call:end", { from: myId });
+    const status =
+      phase === "active" ? "completed" : phase === "incoming" ? "rejected" : "cancelled";
+    send("call:end", { from: myId, callId: callIdRef.current, status });
+    void finalizeCall(status);
     cleanup();
-  }, [cleanup, myId, send]);
+  }, [cleanup, finalizeCall, myId, phase, send]);
 
   const createPeer = useCallback(
     (stream: MediaStream) => {
@@ -197,20 +329,30 @@ export function CallPanel({
         if (e.candidate) send("call:ice", { from: myId, candidate: e.candidate });
       };
       pc.ontrack = (e) => {
-        const [remote] = e.streams;
-        if (!remote) return;
-        if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remote;
-        if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remote;
+        const remote = e.streams[0] ?? remoteStreamRef.current ?? new MediaStream();
+        remoteStreamRef.current = remote;
+        if (!remote.getTracks().some((track) => track.id === e.track.id)) {
+          remote.addTrack(e.track);
+        }
+        if (remoteVideoRef.current) {
+          remoteVideoRef.current.srcObject = remote;
+          void remoteVideoRef.current.play().catch(() => undefined);
+        }
+        if (remoteAudioRef.current) {
+          remoteAudioRef.current.srcObject = remote;
+          void remoteAudioRef.current.play().catch(() => undefined);
+        }
       };
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
+          void finalizeCall("failed");
           cleanup();
         }
       };
       pcRef.current = pc;
       return pc;
     },
-    [cleanup, myId, send],
+    [cleanup, finalizeCall, myId, send],
   );
 
   /**
@@ -308,11 +450,17 @@ export function CallPanel({
       .on("broadcast", { event: "call:offer" }, ({ payload }) => {
         const p = payload as {
           from: string;
+          callId: string;
           name: string;
           mode: CallMode;
           sdp: RTCSessionDescriptionInit;
         };
-        if (p.from === myId || pcRef.current) return;
+        if (p.from === myId || pcRef.current || pendingOffer.current) return;
+        callIdRef.current = p.callId;
+        isCallerRef.current = false;
+        finalizedRef.current = false;
+        connectedAtRef.current = null;
+        isCallerRef.current = false;
         pendingOffer.current = p.sdp;
         setMode(p.mode);
         setCallerName(p.name);
@@ -325,65 +473,151 @@ export function CallPanel({
       })
       .on("broadcast", { event: "call:answer" }, ({ payload }) => {
         const p = payload as { from: string; sdp: RTCSessionDescriptionInit };
-        if (p.from === myId || !pcRef.current) return;
-        void pcRef.current
+        const pc = pcRef.current;
+        if (p.from === myId || !pc) return;
+        void pc
           .setRemoteDescription(new RTCSessionDescription(p.sdp))
-          .then(() => setPhase("active"));
+          .then(() => {
+            clearOfferRetries();
+            const pending = pendingIceRef.current.splice(0);
+            return Promise.all(
+              pending.map(async (candidate) => {
+                try {
+                  await pc.addIceCandidate(new RTCIceCandidate(candidate));
+                } catch {
+                  pendingIceRef.current.push(candidate);
+                }
+              }),
+            );
+          })
+          .then(() => {
+            setPhase("active");
+            void markConnected();
+          });
       })
       .on("broadcast", { event: "call:ice" }, ({ payload }) => {
         const p = payload as { from: string; candidate: RTCIceCandidateInit };
-        if (p.from === myId || !pcRef.current) return;
-        void pcRef.current.addIceCandidate(new RTCIceCandidate(p.candidate));
+        if (p.from === myId) return;
+        if (!pcRef.current) {
+          pendingIceRef.current.push(p.candidate);
+          return;
+        }
+        if (!pcRef.current.remoteDescription) {
+          pendingIceRef.current.push(p.candidate);
+          return;
+        }
+        void pcRef.current.addIceCandidate(new RTCIceCandidate(p.candidate)).catch(() => {
+          pendingIceRef.current.push(p.candidate);
+        });
       })
       .on("broadcast", { event: "call:end" }, ({ payload }) => {
-        const p = payload as { from: string };
+        const p = payload as {
+          from: string;
+          callId: string | null;
+          status?: "completed" | "missed" | "rejected" | "cancelled" | "failed";
+        };
         if (p.from === myId) return;
         if (pcRef.current || pendingOffer.current) {
           toast("Call ended");
+          if (p.callId === callIdRef.current) {
+            void finalizeCall(p.status ?? "completed");
+          }
           cleanup();
         }
-      })
-      .subscribe();
-
-    // Private channels are authorized per user — make sure realtime has the
-    // current session token before signalling flows over the channel.
-    void supabase.auth.getSession().then(({ data }) => {
-      if (data.session) supabase.realtime.setAuth(data.session.access_token);
-    });
-
+      });
     channelRef.current = channel;
+    let active = true;
+    let resolveReady!: () => void;
+    let rejectReady!: (reason?: unknown) => void;
+    channelReadyRef.current = new Promise((resolve, reject) => {
+      resolveReady = resolve;
+      rejectReady = reject;
+    });
+    // Private channels must receive the current token before subscribing.
+    void supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (data.session) supabase.realtime.setAuth(data.session.access_token);
+        if (active) {
+          channel.subscribe((status) => {
+            if (status === "SUBSCRIBED") resolveReady();
+            if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+              rejectReady(new Error(`Call channel ${status.toLowerCase()}`));
+            }
+          });
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) rejectReady(error);
+      });
+
     return () => {
+      active = false;
       channelRef.current = null;
       supabase.removeChannel(channel);
     };
-  }, [chatId, myId, cleanup]);
+  }, [chatId, clearOfferRetries, cleanup, finalizeCall, markConnected, myId]);
 
   const beginOutgoing = useCallback(
     async (wanted: CallMode) => {
       setProblem(null);
       setPhase("outgoing");
+      callIdRef.current = null;
+      connectedAtRef.current = null;
+      finalizedRef.current = false;
+      try {
+        await channelReadyRef.current;
+      } catch {
+        setProblem({
+          title: "Call connection unavailable",
+          detail: "Ping could not connect the call channel. Check your connection and try again.",
+        });
+        return;
+      }
+      if (!(await recordCall(wanted))) {
+        setProblem({
+          title: "Call unavailable",
+          detail: "Ping could not save this call. Please try again.",
+        });
+        return;
+      }
       const blocked = await precheckPermissions(wanted);
       if (blocked) {
         setProblem(blocked);
+        await finalizeCall("failed");
         return;
       }
       void ensureNotificationPermission();
       try {
         const { stream, mode: actual } = await getMedia(wanted);
+        if (actual !== wanted && callIdRef.current) {
+          const { error } = await supabase
+            .from("call_history")
+            .update({ call_type: actual })
+            .eq("id", callIdRef.current);
+          if (error) toast.error(`Could not update call type: ${error.message}`);
+        }
         const pc = createPeer(stream);
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
-        send("call:offer", {
+        const offerPayload = {
           from: myId,
+          callId: callIdRef.current,
           name: myName,
           mode: actual,
           sdp: offer,
-        });
+        };
+        send("call:offer", offerPayload);
+        clearOfferRetries();
+        offerRetryTimersRef.current = [500, 1500, 3000].map((delay) =>
+          window.setTimeout(() => send("call:offer", offerPayload), delay),
+        );
       } catch (err) {
         setProblem(describeMediaError(err, wanted));
+        await finalizeCall("failed");
       }
     },
-    [createPeer, getMedia, myId, myName, send],
+    [clearOfferRetries, createPeer, finalizeCall, getMedia, myId, myName, recordCall, send],
   );
 
   // Begin an outgoing call when requested by the header buttons.
@@ -394,6 +628,16 @@ export function CallPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start]);
 
+  useEffect(() => {
+    if (phase !== "incoming" && phase !== "outgoing") return;
+    const timer = window.setTimeout(() => {
+      send("call:end", { from: myId, callId: callIdRef.current, status: "missed" });
+      void finalizeCall("missed");
+      cleanup();
+    }, 30_000);
+    return () => window.clearTimeout(timer);
+  }, [cleanup, finalizeCall, myId, phase, send]);
+
   async function acceptCall() {
     const offer = pendingOffer.current;
     if (!offer) return;
@@ -401,19 +645,32 @@ export function CallPanel({
     const blocked = await precheckPermissions(mode);
     if (blocked) {
       setProblem(blocked);
+      await finalizeCall("rejected");
       return;
     }
     try {
       const { stream } = await getMedia(mode);
       const pc = createPeer(stream);
       await pc.setRemoteDescription(new RTCSessionDescription(offer));
+      const pending = pendingIceRef.current.splice(0);
+      await Promise.all(
+        pending.map(async (candidate) => {
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate(candidate));
+          } catch {
+            pendingIceRef.current.push(candidate);
+          }
+        }),
+      );
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
       send("call:answer", { from: myId, sdp: answer });
+      await markConnected();
       pendingOffer.current = null;
       setPhase("active");
     } catch (err) {
       setProblem(describeMediaError(err, mode));
+      await finalizeCall("failed");
     }
   }
 
@@ -460,7 +717,7 @@ export function CallPanel({
               <Button
                 size="icon"
                 variant="destructive"
-                className="h-16 w-16 rounded-full"
+                className="h-14 w-14 rounded-2xl"
                 aria-label="Decline call"
                 onClick={hangUp}
               >
@@ -471,7 +728,8 @@ export function CallPanel({
             <div className="flex flex-col items-center gap-2">
               <Button
                 size="icon"
-                className="h-16 w-16 rounded-full bg-green-600 hover:bg-green-700"
+                variant="brand"
+                className="h-14 w-14 rounded-2xl"
                 aria-label="Accept call"
                 onClick={() => void acceptCall()}
               >
@@ -528,6 +786,7 @@ export function CallPanel({
               ref={remoteVideoRef}
               autoPlay
               playsInline
+              muted
               className="h-full w-full rounded-2xl bg-muted object-cover"
             />
             <video
@@ -537,6 +796,11 @@ export function CallPanel({
               muted
               className="absolute right-3 bottom-3 h-40 w-28 rounded-xl border object-cover shadow-lg"
             />
+            {phase === "active" ? (
+              <p className="absolute left-3 top-3 rounded-full bg-background/80 px-3 py-1 text-sm font-medium tabular-nums text-primary">
+                {formatCallDuration(callDurationSeconds)}
+              </p>
+            ) : null}
           </div>
         ) : (
           <>
@@ -550,6 +814,11 @@ export function CallPanel({
                     ? `Incoming ${mode === "video" ? "video" : "voice"} call`
                     : "Connected"}
               </p>
+              {phase === "active" ? (
+                <p className="mt-1 text-sm font-medium tabular-nums text-primary">
+                  {formatCallDuration(callDurationSeconds)}
+                </p>
+              ) : null}
             </div>
             {mode === "video" ? (
               <video
@@ -615,7 +884,7 @@ export function CallPanel({
             <Button
               size="icon"
               variant="destructive"
-              className="h-16 w-16 rounded-full"
+              className="h-14 w-14 rounded-2xl"
               aria-label="Decline call"
               onClick={hangUp}
             >
@@ -623,7 +892,8 @@ export function CallPanel({
             </Button>
             <Button
               size="icon"
-              className="h-16 w-16 rounded-full bg-green-600 hover:bg-green-700"
+              variant="brand"
+              className="h-14 w-14 rounded-2xl"
               aria-label="Accept call"
               onClick={() => void acceptCall()}
             >
@@ -635,7 +905,7 @@ export function CallPanel({
             <Button
               size="icon"
               variant="secondary"
-              className="h-14 w-14 rounded-full"
+              className="h-14 w-14 rounded-2xl"
               aria-label={muted ? "Unmute" : "Mute"}
               onClick={toggleMute}
             >
@@ -645,7 +915,7 @@ export function CallPanel({
               <Button
                 size="icon"
                 variant="secondary"
-                className="h-14 w-14 rounded-full"
+                className="h-14 w-14 rounded-2xl"
                 aria-label={camOff ? "Turn camera on" : "Turn camera off"}
                 onClick={toggleCam}
               >
@@ -656,7 +926,7 @@ export function CallPanel({
               <Button
                 size="icon"
                 variant="secondary"
-                className="h-14 w-14 rounded-full"
+                className="h-14 w-14 rounded-2xl"
                 aria-label="Switch camera"
                 onClick={() => {
                   const next = facing === "user" ? "environment" : "user";
@@ -671,7 +941,7 @@ export function CallPanel({
             <Button
               size="icon"
               variant="destructive"
-              className="h-16 w-16 rounded-full"
+              className="h-16 w-16 rounded-2xl"
               aria-label="End call"
               onClick={hangUp}
             >

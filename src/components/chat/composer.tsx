@@ -181,7 +181,7 @@ export function Composer({
             <Button
               variant="ghost"
               size="icon"
-              className="rounded-full"
+              className="rounded-xl text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
               aria-label="Cancel recording"
               onClick={() => stopRecording(true)}
             >
@@ -189,7 +189,8 @@ export function Composer({
             </Button>
             <Button
               size="icon"
-              className="h-[42px] w-[42px] rounded-full"
+              variant="brand"
+              className="h-[42px] w-[42px] rounded-[1.1rem] rounded-br-md"
               aria-label="Send voice message"
               onClick={() => stopRecording(false)}
             >
@@ -204,7 +205,7 @@ export function Composer({
               <Button
                 variant="ghost"
                 size="icon"
-                className="shrink-0 rounded-full"
+                className="shrink-0 rounded-xl text-muted-foreground hover:bg-primary/10 hover:text-primary"
                 aria-label="Emoji picker"
               >
                 <Smile className="h-5 w-5" />
@@ -234,7 +235,7 @@ export function Composer({
           <Button
             variant="ghost"
             size="icon"
-            className="shrink-0 rounded-full"
+            className="shrink-0 rounded-xl text-muted-foreground hover:bg-primary/10 hover:text-primary"
             aria-label="Attach files"
             onClick={() => fileRef.current?.click()}
             disabled={sending || !!editing}
@@ -252,7 +253,7 @@ export function Composer({
           <Button
             variant="ghost"
             size="icon"
-            className="shrink-0 rounded-full"
+            className="shrink-0 rounded-xl text-muted-foreground hover:bg-primary/10 hover:text-primary"
             aria-label="Take a photo"
             onClick={() => setCameraOpen(true)}
             disabled={sending || !!editing}
@@ -300,7 +301,8 @@ export function Composer({
           {text.trim() || editing ? (
             <Button
               size="icon"
-              className="h-[42px] w-[42px] shrink-0 rounded-full"
+              variant="brand"
+              className="h-[42px] w-[42px] shrink-0 rounded-[1.1rem] rounded-br-md"
               onClick={submit}
               disabled={sending}
               aria-label={editing ? "Save edit" : "Send message"}
@@ -316,7 +318,8 @@ export function Composer({
           ) : (
             <Button
               size="icon"
-              className="h-[42px] w-[42px] shrink-0 rounded-full"
+              variant="brand"
+              className="h-[42px] w-[42px] shrink-0 rounded-[1.1rem] rounded-br-md"
               onClick={() => void startRecording()}
               disabled={sending}
               aria-label="Record voice message"

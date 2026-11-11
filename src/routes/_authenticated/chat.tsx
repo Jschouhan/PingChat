@@ -264,7 +264,7 @@ function ChatPage() {
   }
 
   return (
-    <AppShell active="chats">
+    <AppShell active="chats" {...(activeChatId ? { excludeCallChatId: activeChatId } : {})}>
       <div className="flex h-full min-h-0 overflow-hidden">
         <aside
           className={cn(

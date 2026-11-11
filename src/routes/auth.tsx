@@ -77,6 +77,93 @@ function GoogleIcon() {
   );
 }
 
+function WebRunnerScene() {
+  const [pointer, setPointer] = useState({ x: 0, y: 0 });
+
+  return (
+    <div
+      className="auth-scene absolute inset-0 overflow-hidden"
+      onPointerMove={(event) => {
+        const bounds = event.currentTarget.getBoundingClientRect();
+        setPointer({
+          x: ((event.clientX - bounds.left) / bounds.width - 0.5) * 2,
+          y: ((event.clientY - bounds.top) / bounds.height - 0.5) * 2,
+        });
+      }}
+      onPointerLeave={() => setPointer({ x: 0, y: 0 })}
+      aria-hidden="true"
+    >
+      <div className="auth-stars" />
+      <div
+        className="auth-orbit auth-orbit-one"
+        style={{ transform: `translate(${pointer.x * 10}px, ${pointer.y * 8}px)` }}
+      />
+      <div
+        className="auth-orbit auth-orbit-two"
+        style={{ transform: `translate(${pointer.x * -14}px, ${pointer.y * -10}px)` }}
+      />
+      <svg
+        viewBox="0 0 640 720"
+        className="auth-runner"
+        style={{ transform: `translate(${pointer.x * 12}px, ${pointer.y * 8}px)` }}
+      >
+        <defs>
+          <linearGradient id="runnerSuit" x1="0" x2="1" y1="0" y2="1">
+            <stop offset="0" stopColor="#f9d56e" />
+            <stop offset="0.5" stopColor="#f16f5b" />
+            <stop offset="1" stopColor="#593b8f" />
+          </linearGradient>
+          <filter id="runnerGlow">
+            <feGaussianBlur stdDeviation="10" />
+          </filter>
+        </defs>
+        <path d="M92 118C210 52 330 76 468 24" className="auth-web" pathLength="1" />
+        <path
+          d="M470 25C530 106 544 168 612 212"
+          className="auth-web auth-web-faint"
+          pathLength="1"
+        />
+        <g className="auth-runner-body">
+          <ellipse
+            cx="321"
+            cy="382"
+            rx="88"
+            ry="130"
+            fill="#170f35"
+            opacity=".35"
+            filter="url(#runnerGlow)"
+          />
+          <path
+            d="M280 275c-28-30-13-83 37-91 51-8 83 34 61 74-15 28-63 42-98 17Z"
+            fill="url(#runnerSuit)"
+            stroke="#fff1bc"
+            strokeWidth="4"
+          />
+          <path d="M302 197l12 38m35-40-14 40m-41-17 54 7" className="auth-mask-line" />
+          <path
+            d="M296 289c-30 52-45 100-39 145m88-145c28 53 42 100 35 144"
+            className="auth-limb"
+          />
+          <path d="M258 430c-30 41-61 70-102 82m225-82c42 38 74 53 117 54" className="auth-limb" />
+          <path d="M265 340c-49 14-80 5-112-18m192 15c46 22 78 20 112 4" className="auth-limb" />
+          <path d="M244 503l-42 44m175-47 57 34" className="auth-limb auth-limb-thin" />
+          <circle cx="306" cy="270" r="6" fill="#fff1bc" />
+          <circle cx="353" cy="270" r="6" fill="#fff1bc" />
+        </g>
+        <g className="auth-runner-sparkles">
+          <circle cx="167" cy="164" r="5" />
+          <circle cx="514" cy="318" r="7" />
+          <circle cx="112" cy="418" r="4" />
+        </g>
+      </svg>
+      <div className="auth-scene-label">
+        <span className="auth-scene-dot" />
+        Web Runner online
+      </div>
+    </div>
+  );
+}
+
 function AuthPage() {
   const { redirect: redirectTo } = Route.useSearch();
   const navigate = useNavigate();
@@ -301,6 +388,7 @@ function AuthPage() {
   return (
     <div className="grid min-h-dvh bg-background lg:grid-cols-[minmax(0,1fr)_minmax(420px,0.86fr)]">
       <section className="relative hidden overflow-hidden bg-primary p-10 text-primary-foreground lg:flex lg:flex-col lg:justify-between">
+        <WebRunnerScene />
         <div className="relative z-10 flex items-center gap-3">
           <BrandMark className="h-11 w-11 rounded-xl" />
           <span className="text-xl font-semibold tracking-tight">Ping</span>
@@ -356,9 +444,7 @@ function AuthPage() {
                     onClick={() => void handleResendConfirmation()}
                     disabled={busy !== null}
                   >
-                    {busy === "resend" ? (
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    ) : null}
+                    {busy === "resend" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                     Resend confirmation email
                   </Button>
                   <Button

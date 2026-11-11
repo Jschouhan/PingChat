@@ -8,6 +8,9 @@ import {
   Loader2,
   MoreVertical,
   Palette,
+  PhoneIncoming,
+  PhoneMissed,
+  PhoneOutgoing,
   Phone as PhoneIcon,
   Pin,
   PinOff,
@@ -18,7 +21,13 @@ import {
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
@@ -37,7 +46,7 @@ import {
 } from "@/lib/chat-utils";
 import { detectMessageType, uploadChatFile } from "@/lib/media";
 import { playMessageSound } from "@/lib/notify";
-import type { ChatMember, ChatMessage, ChatOverview, Profile } from "@/lib/types";
+import type { CallHistory, ChatMember, ChatMessage, ChatOverview, Profile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useTranslationPreference } from "@/lib/translation-preference";
 
@@ -122,12 +131,28 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted }
     },
   });
 
+  const { data: callHistory = [] } = useQuery({
+    queryKey: ["call-history", chatId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("call_history")
+        .select("*")
+        .eq("chat_id", chatId)
+        .order("created_at", { ascending: true })
+        .limit(200);
+      if (error) throw error;
+      return (data ?? []) as CallHistory[];
+    },
+  });
+
   const { data: members } = useQuery({
     queryKey: ["members", chatId],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("chat_members")
-        .select("*, profile:profiles(*)")
+        .select(
+          "*, profile:profiles(id, username, display_name, avatar_url, bio, last_seen, created_at, updated_at)",
+        )
         .eq("chat_id", chatId);
       if (error) throw error;
       return data as unknown as ChatMember[];
@@ -153,6 +178,7 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted }
         },
         () => {
           void queryClient.invalidateQueries({ queryKey: ["messages", chatId] });
+          void queryClient.invalidateQueries({ queryKey: ["call-history", chatId] });
           void queryClient.invalidateQueries({ queryKey: ["chat-overview"] });
         },
       )
@@ -175,6 +201,16 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted }
           filter: `chat_id=eq.${chatId}`,
         },
         () => void queryClient.invalidateQueries({ queryKey: ["members", chatId] }),
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "call_history",
+          filter: `chat_id=eq.${chatId}`,
+        },
+        () => void queryClient.invalidateQueries({ queryKey: ["call-history", chatId] }),
       )
       .on("broadcast", { event: "typing" }, ({ payload }) => {
         const p = payload as { userId: string; name: string };
@@ -335,6 +371,55 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted }
     }
   }
 
+  function CallHistoryEntry({ call, myId }: { call: CallHistory; myId: string }) {
+    const isMissed =
+      call.status === "missed" || call.status === "rejected" || call.status === "declined";
+    const isIncoming = call.caller_id !== myId;
+    const Icon = isMissed ? PhoneMissed : isIncoming ? PhoneIncoming : PhoneOutgoing;
+    const label =
+      call.status === "completed" || call.status === "answered"
+        ? isIncoming
+          ? "Incoming"
+          : "Outgoing"
+        : call.status === "missed"
+          ? "Missed"
+          : call.status === "rejected" || call.status === "declined"
+            ? "Rejected"
+            : call.status === "cancelled"
+              ? "Cancelled"
+              : "Failed";
+    const duration =
+      call.status === "completed" || call.status === "answered"
+        ? `${Math.floor(call.duration_seconds / 60)
+            .toString()
+            .padStart(2, "0")}:${(call.duration_seconds % 60).toString().padStart(2, "0")}`
+        : null;
+    const time = new Intl.DateTimeFormat(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(new Date(call.started_at));
+
+    return (
+      <div className="my-1 flex items-center gap-3 rounded-xl border bg-card px-3 py-2.5">
+        <Icon className={cn("h-5 w-5 shrink-0", isMissed ? "text-destructive" : "text-primary")} />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium">
+            {call.call_type === "video" ? "Video call" : "Audio call"} · {label}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {time}
+            {duration ? ` · ${duration}` : ""}
+          </p>
+        </div>
+        {call.call_type === "video" ? (
+          <VideoIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+        ) : (
+          <PhoneIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+        )}
+      </div>
+    );
+  }
+
   async function handleDelete(message: ChatMessage) {
     const { error } = await supabase
       .from("messages")
@@ -396,16 +481,37 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted }
           ? formatLastSeen(chat.other_last_seen)
           : "";
 
+  const timeline: Array<
+    { kind: "call"; item: CallHistory } | { kind: "message"; item: ChatMessage }
+  > = [
+    ...(normalizedSearch ? [] : callHistory).map((call) => ({ kind: "call" as const, item: call })),
+    ...visibleMessages.map((message) => ({ kind: "message" as const, item: message })),
+  ].sort((a, b) => {
+    const aTime = a.kind === "call" ? a.item.created_at : a.item.created_at;
+    const bTime = b.kind === "call" ? b.item.created_at : b.item.created_at;
+    return new Date(aTime).getTime() - new Date(bTime).getTime();
+  });
+
   // Build day-divider + bubble sequence.
-  const rows: { key: string; divider?: string; message?: ChatMessage }[] = [];
+  const rows: {
+    key: string;
+    divider?: string;
+    message?: ChatMessage;
+    call?: CallHistory;
+  }[] = [];
   let lastDay = "";
-  for (const m of visibleMessages) {
-    const day = formatDayDivider(m.created_at);
+  for (const entry of timeline) {
+    const item = entry.item;
+    const day = formatDayDivider(item.created_at);
     if (day !== lastDay) {
       lastDay = day;
-      rows.push({ key: `day-${day}-${m.id}`, divider: day });
+      rows.push({ key: `day-${day}-${item.id}`, divider: day });
     }
-    rows.push({ key: m.id, message: m });
+    if (entry.kind === "call") {
+      rows.push({ key: `call-${entry.item.id}`, call: entry.item });
+    } else {
+      rows.push({ key: entry.item.id, message: entry.item });
+    }
   }
 
   return (
@@ -446,6 +552,7 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted }
         <Button
           variant="ghost"
           size="icon"
+          className="text-primary hover:bg-primary/10"
           onClick={() => setStartCall("video")}
           aria-label={isGroup ? "Group video call" : "Video call"}
         >
@@ -454,6 +561,7 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted }
         <Button
           variant="ghost"
           size="icon"
+          className="text-primary hover:bg-primary/10"
           onClick={() => setStartCall("audio")}
           aria-label={isGroup ? "Group voice call" : "Voice call"}
         >
@@ -552,10 +660,17 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted }
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle>Translation language</DialogTitle>
-            <DialogDescription>Choose the language used when you translate a message. This preference is saved on this device. Message text is sent to your configured self-hosted LibreTranslate service and is not added to Ping chat history.</DialogDescription>
+            <DialogDescription>
+              Choose the language used when you translate a message. This preference is saved on
+              this device. Message text is sent to your configured self-hosted LibreTranslate
+              service and is not added to Ping chat history.
+            </DialogDescription>
           </DialogHeader>
           <TranslationLanguagePicker value={targetLanguage} onChange={setTargetLanguage} />
-          <p className="text-xs text-muted-foreground">Available models: English, Hindi, Bengali, and Urdu. Other languages are not offered unless compatible Argos models are installed.</p>
+          <p className="text-xs text-muted-foreground">
+            Available models: English, Hindi, Bengali, and Urdu. Other languages are not offered
+            unless compatible Argos models are installed.
+          </p>
         </DialogContent>
       </Dialog>
 
@@ -588,6 +703,8 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted }
                       {row.divider}
                     </span>
                   </div>
+                ) : row.call ? (
+                  <CallHistoryEntry key={row.key} call={row.call} myId={myId} />
                 ) : (
                   <MessageBubble
                     key={row.key}
@@ -634,6 +751,7 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted }
         chatId={chatId}
         myId={myId}
         myName={profile.display_name}
+        peerId={chat.other_user_id}
         peerName={chatTitle(chat)}
         peerAvatar={isGroup ? chatAvatarPath(chat) : chat.other_avatar_url}
         start={startCall}

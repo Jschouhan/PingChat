@@ -109,6 +109,31 @@ The application does not provide defaults for these values. Unconfigured
 version, release-note, legal, and contact entries are shown as not configured
 instead of linking to invented content.
 
+### Deploy with Vercel CI/CD
+
+Create a Vercel project connected to this repository, then add these GitHub
+repository settings:
+
+- Secret: `VERCEL_TOKEN` — a Vercel personal or team token.
+- Variable: `VERCEL_ORG_ID` — the Vercel team ID, or your personal account ID.
+- Variable: `VERCEL_PROJECT_ID` — the Vercel project ID.
+
+Add these environment variables in the Vercel project for Preview and
+Production:
+
+```env
+VITE_SUPABASE_URL=https://your-project.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
+SUPABASE_URL=https://your-project.supabase.co
+SUPABASE_PUBLISHABLE_KEY=your-publishable-key
+LIBRETRANSLATE_URL=https://your-translation-host.example
+```
+
+Never add a Supabase service-role key to a `VITE_` variable. Pushes to `main`
+run lint, build, and the Vercel production deployment through
+`.github/workflows/deploy-vercel.yml`; pull requests can use Vercel's Git
+integration for preview deployments.
+
 ## Scripts
 
 | Command                               | Description                      |
