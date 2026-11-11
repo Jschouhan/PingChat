@@ -4,7 +4,13 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
 import { usePrivacyPreferences } from "@/hooks/use-auth";
@@ -34,15 +40,13 @@ export function PrivacySettings({ userId }: PrivacySettingsProps) {
     const next = { ...(draft ?? { user_id: userId, ...defaults }), ...patch };
     setDraft(next);
     setSaving(true);
-    const { error: saveError } = await supabase
-      .from("privacy_preferences")
-      .upsert({
-        user_id: userId,
-        online_status_visible: next.online_status_visible,
-        last_seen_visible: next.last_seen_visible,
-        profile_photo_visibility: next.profile_photo_visibility,
-        read_receipts_enabled: next.read_receipts_enabled,
-      });
+    const { error: saveError } = await supabase.from("privacy_preferences").upsert({
+      user_id: userId,
+      online_status_visible: next.online_status_visible,
+      last_seen_visible: next.last_seen_visible,
+      profile_photo_visibility: next.profile_photo_visibility,
+      read_receipts_enabled: next.read_receipts_enabled,
+    });
     setSaving(false);
     if (saveError) {
       setDraft(data ?? null);

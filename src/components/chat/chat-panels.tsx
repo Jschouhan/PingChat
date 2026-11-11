@@ -207,9 +207,7 @@ export function InfoSheet({
 
   const sharedAttachments = messages.flatMap((message) => message.attachments);
   const sharedLinks = Array.from(
-    new Set(
-      messages.flatMap((message) => message.content.match(/https?:\/\/[^\s<]+/g) ?? []),
-    ),
+    new Set(messages.flatMap((message) => message.content.match(/https?:\/\/[^\s<]+/g) ?? [])),
   );
 
   async function shareProfile() {
@@ -546,7 +544,11 @@ export function InfoSheet({
                   "Hey there! I'm using Ping."}
               </p>
               <div className="mt-5 space-y-2">
-                <Button variant="outline" className="w-full justify-start gap-2" onClick={() => void shareProfile()}>
+                <Button
+                  variant="outline"
+                  className="w-full justify-start gap-2"
+                  onClick={() => void shareProfile()}
+                >
                   <Share2 className="h-4 w-4" /> Share profile
                 </Button>
               </div>

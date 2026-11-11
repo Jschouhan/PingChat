@@ -94,7 +94,11 @@ export function ThemePickerDialog({ open, onOpenChange }: ThemePickerDialogProps
         </div>
         <label className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm">
           Rounded message bubbles
-          <Switch checked={roundedBubbles} onCheckedChange={setRoundedBubbles} aria-label="Rounded message bubbles" />
+          <Switch
+            checked={roundedBubbles}
+            onCheckedChange={setRoundedBubbles}
+            aria-label="Rounded message bubbles"
+          />
         </label>
         <div>
           <p className="mb-3 text-sm font-medium">Message style</p>

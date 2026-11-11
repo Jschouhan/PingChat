@@ -194,12 +194,22 @@ export function MessageBubble({
       const result = (await response.json()) as { translation?: string; error?: string };
       if (!response.ok || !result.translation) {
         if (result.error === "translation_not_configured") {
-          throw new Error("Translation isn’t set up yet. Configure LIBRETRANSLATE_URL on the server.");
+          throw new Error(
+            "Translation isn’t set up yet. Configure LIBRETRANSLATE_URL on the server.",
+          );
         }
-        if (result.error === "language_unsupported" || result.error === "language_pair_unsupported") throw new Error("This language pair is not available in the installed Argos models. Try English, Hindi, Bengali, or Urdu.");
-        if (result.error === "translation_unavailable") throw new Error("The self-hosted translation service is unreachable. Check that LibreTranslate is running.");
-        if (response.status === 401) throw new Error("Your session expired. Sign in again and retry.");
-        if (result.error === "invalid_request") throw new Error("This message can’t be translated (it may be too long or unsupported).");
+        if (result.error === "language_unsupported" || result.error === "language_pair_unsupported")
+          throw new Error(
+            "This language pair is not available in the installed Argos models. Try English, Hindi, Bengali, or Urdu.",
+          );
+        if (result.error === "translation_unavailable")
+          throw new Error(
+            "The self-hosted translation service is unreachable. Check that LibreTranslate is running.",
+          );
+        if (response.status === 401)
+          throw new Error("Your session expired. Sign in again and retry.");
+        if (result.error === "invalid_request")
+          throw new Error("This message can’t be translated (it may be too long or unsupported).");
         throw new Error("Translation failed. Please try again.");
       }
       const decodedTranslation = document.createElement("textarea");
@@ -207,7 +217,9 @@ export function MessageBubble({
       setTranslation(decodedTranslation.value);
       setTranslationLanguage(targetLanguage);
     } catch (error) {
-      setTranslationError(error instanceof Error ? error.message : "Translation failed. Please try again.");
+      setTranslationError(
+        error instanceof Error ? error.message : "Translation failed. Please try again.",
+      );
     } finally {
       setTranslating(false);
     }
@@ -301,12 +313,81 @@ export function MessageBubble({
                   {message.content}
                 </p>
               ) : null}
-              {message.content && translationOpen ? <div className="mx-1.5 mt-2 rounded-xl border border-border/70 bg-background/50 p-2.5 text-foreground">
-                <div className="flex items-center justify-between gap-2"><p className="text-xs font-semibold text-primary">{translationLanguage ? `Translated to ${translationLanguages.find((item) => item.code === translationLanguage)?.english ?? translationLanguage}` : "Translation"}</p>{translation ? <button type="button" onClick={() => setTranslationOpen(false)} className="text-xs text-muted-foreground underline">Hide translation</button> : null}</div>
-                {translating ? <p role="status" className="mt-2 flex items-center gap-2 text-sm text-muted-foreground"><span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-r-transparent" />Translating message…</p> : null}
-                {translationError ? <div role="alert" className="mt-2"><p className="text-sm text-destructive">{translationError}</p><button type="button" onClick={() => void translateMessage()} className="mt-2 rounded-md border px-2.5 py-1.5 text-xs">Retry</button></div> : null}
-                {translation && !translating ? <><p className="mt-2 whitespace-pre-wrap text-sm">{translation}</p><div className="mt-2 flex gap-2"><button type="button" onClick={() => void navigator.clipboard.writeText(translation).then(() => toast.success("Translation copied"))} className="rounded-md border px-2.5 py-1.5 text-xs">Copy</button><button type="button" onClick={() => { if (!window.speechSynthesis) { toast.error("Text-to-speech isn’t available in this browser"); return; } window.speechSynthesis.cancel(); const utterance = new SpeechSynthesisUtterance(translation); utterance.lang = translationLanguage; window.speechSynthesis.speak(utterance); }} className="flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs"><Volume2 className="h-3.5 w-3.5" /> Play</button></div></> : null}
-              </div> : null}
+              {message.content && translationOpen ? (
+                <div className="mx-1.5 mt-2 rounded-xl border border-border/70 bg-background/50 p-2.5 text-foreground">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-primary">
+                      {translationLanguage
+                        ? `Translated to ${translationLanguages.find((item) => item.code === translationLanguage)?.english ?? translationLanguage}`
+                        : "Translation"}
+                    </p>
+                    {translation ? (
+                      <button
+                        type="button"
+                        onClick={() => setTranslationOpen(false)}
+                        className="text-xs text-muted-foreground underline"
+                      >
+                        Hide translation
+                      </button>
+                    ) : null}
+                  </div>
+                  {translating ? (
+                    <p
+                      role="status"
+                      className="mt-2 flex items-center gap-2 text-sm text-muted-foreground"
+                    >
+                      <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-r-transparent" />
+                      Translating message…
+                    </p>
+                  ) : null}
+                  {translationError ? (
+                    <div role="alert" className="mt-2">
+                      <p className="text-sm text-destructive">{translationError}</p>
+                      <button
+                        type="button"
+                        onClick={() => void translateMessage()}
+                        className="mt-2 rounded-md border px-2.5 py-1.5 text-xs"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  ) : null}
+                  {translation && !translating ? (
+                    <>
+                      <p className="mt-2 whitespace-pre-wrap text-sm">{translation}</p>
+                      <div className="mt-2 flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void navigator.clipboard
+                              .writeText(translation)
+                              .then(() => toast.success("Translation copied"))
+                          }
+                          className="rounded-md border px-2.5 py-1.5 text-xs"
+                        >
+                          Copy
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!window.speechSynthesis) {
+                              toast.error("Text-to-speech isn’t available in this browser");
+                              return;
+                            }
+                            window.speechSynthesis.cancel();
+                            const utterance = new SpeechSynthesisUtterance(translation);
+                            utterance.lang = translationLanguage;
+                            window.speechSynthesis.speak(utterance);
+                          }}
+                          className="flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs"
+                        >
+                          <Volume2 className="h-3.5 w-3.5" /> Play
+                        </button>
+                      </div>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
             </>
           )}
 

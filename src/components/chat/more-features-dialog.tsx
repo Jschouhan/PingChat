@@ -1,15 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { useNavigate } from "@tanstack/react-router";
-import {
-  Bluetooth,
-  Megaphone,
-  Palette,
-  Radio,
-  Smartphone,
-  Star,
-  UsersRound,
-} from "lucide-react";
+import { Bluetooth, Megaphone, Palette, Radio, Smartphone, Star, UsersRound } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -78,32 +70,65 @@ export function MoreFeaturesDialog({
               trigger={
                 <button className="flex items-center gap-3 rounded-xl border p-3 text-left hover:bg-accent">
                   <UsersRound className="h-5 w-5 text-primary" />
-                  <span><b className="block">New group</b><small className="text-muted-foreground">Chat with several people</small></span>
+                  <span>
+                    <b className="block">New group</b>
+                    <small className="text-muted-foreground">Chat with several people</small>
+                  </span>
                 </button>
               }
             />
             <button
               className="flex items-center gap-3 rounded-xl border p-3 text-left hover:bg-accent"
-              onClick={() => { onOpenChange(false); navigate({ to: "/communities" }); }}
+              onClick={() => {
+                onOpenChange(false);
+                navigate({ to: "/communities" });
+              }}
             >
               <Radio className="h-5 w-5 text-primary" />
-              <span><b className="block">New community</b><small className="text-muted-foreground">Bring groups into one space</small></span>
+              <span>
+                <b className="block">New community</b>
+                <small className="text-muted-foreground">Bring groups into one space</small>
+              </span>
             </button>
-            <button className="flex items-center gap-3 rounded-xl border p-3 text-left hover:bg-accent" onClick={() => setBroadcastOpen(true)}>
+            <button
+              className="flex items-center gap-3 rounded-xl border p-3 text-left hover:bg-accent"
+              onClick={() => setBroadcastOpen(true)}
+            >
               <Megaphone className="h-5 w-5 text-primary" />
-              <span><b className="block">Broadcast lists</b><small className="text-muted-foreground">Send updates to selected people</small></span>
+              <span>
+                <b className="block">Broadcast lists</b>
+                <small className="text-muted-foreground">Send updates to selected people</small>
+              </span>
             </button>
-            <button className="flex items-center gap-3 rounded-xl border p-3 text-left hover:bg-accent" onClick={() => setDeviceOpen(true)}>
+            <button
+              className="flex items-center gap-3 rounded-xl border p-3 text-left hover:bg-accent"
+              onClick={() => setDeviceOpen(true)}
+            >
               <Smartphone className="h-5 w-5 text-primary" />
-              <span><b className="block">Linked devices</b><small className="text-muted-foreground">Manage devices using your account</small></span>
+              <span>
+                <b className="block">Linked devices</b>
+                <small className="text-muted-foreground">Manage devices using your account</small>
+              </span>
             </button>
-            <button className="flex items-center gap-3 rounded-xl border p-3 text-left hover:bg-accent" onClick={() => setStarredOpen(true)}>
+            <button
+              className="flex items-center gap-3 rounded-xl border p-3 text-left hover:bg-accent"
+              onClick={() => setStarredOpen(true)}
+            >
               <Star className="h-5 w-5 text-primary" />
-              <span><b className="block">Starred messages</b><small className="text-muted-foreground">Keep important messages close</small></span>
+              <span>
+                <b className="block">Starred messages</b>
+                <small className="text-muted-foreground">Keep important messages close</small>
+              </span>
             </button>
-            <button className="flex items-center gap-3 rounded-xl border p-3 text-left hover:bg-accent" onClick={onSettings}>
+            <button
+              className="flex items-center gap-3 rounded-xl border p-3 text-left hover:bg-accent"
+              onClick={onSettings}
+            >
               <Palette className="h-5 w-5 text-primary" />
-              <span><b className="block">Themes and settings</b><small className="text-muted-foreground">Personalize your Ping experience</small></span>
+              <span>
+                <b className="block">Themes and settings</b>
+                <small className="text-muted-foreground">Personalize your Ping experience</small>
+              </span>
             </button>
           </div>
           <div className="border-t pt-4">
@@ -126,27 +151,65 @@ export function MoreFeaturesDialog({
 
       <Dialog open={broadcastOpen} onOpenChange={setBroadcastOpen}>
         <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>Broadcast lists</DialogTitle></DialogHeader>
+          <DialogHeader>
+            <DialogTitle>Broadcast lists</DialogTitle>
+          </DialogHeader>
           <div className="flex gap-2">
-            <Input value={listName} onChange={(event) => setListName(event.target.value)} placeholder="List name" onKeyDown={(event) => event.key === "Enter" && addBroadcastList()} />
+            <Input
+              value={listName}
+              onChange={(event) => setListName(event.target.value)}
+              placeholder="List name"
+              onKeyDown={(event) => event.key === "Enter" && addBroadcastList()}
+            />
             <Button onClick={addBroadcastList}>Create</Button>
           </div>
-          {lists.length ? <div className="space-y-2">{lists.map((list) => <div key={list} className="rounded-lg border px-3 py-2">{list}</div>)}</div> : <p className="text-sm text-muted-foreground">Create a list to organize announcement recipients.</p>}
+          {lists.length ? (
+            <div className="space-y-2">
+              {lists.map((list) => (
+                <div key={list} className="rounded-lg border px-3 py-2">
+                  {list}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Create a list to organize announcement recipients.
+            </p>
+          )}
         </DialogContent>
       </Dialog>
 
       <Dialog open={deviceOpen} onOpenChange={setDeviceOpen}>
         <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>Linked devices</DialogTitle></DialogHeader>
-          <div className="flex items-center gap-3 rounded-xl border p-3"><Bluetooth className="h-5 w-5 text-primary" /><span><b className="block">This browser</b><small className="text-muted-foreground">Active now · localhost</small></span></div>
-          <p className="text-sm text-muted-foreground">Device linking is protected by your Supabase session. Additional device pairing can be added when QR pairing is enabled.</p>
+          <DialogHeader>
+            <DialogTitle>Linked devices</DialogTitle>
+          </DialogHeader>
+          <div className="flex items-center gap-3 rounded-xl border p-3">
+            <Bluetooth className="h-5 w-5 text-primary" />
+            <span>
+              <b className="block">This browser</b>
+              <small className="text-muted-foreground">Active now · localhost</small>
+            </span>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Device linking is protected by your Supabase session. Additional device pairing can be
+            added when QR pairing is enabled.
+          </p>
         </DialogContent>
       </Dialog>
 
       <Dialog open={starredOpen} onOpenChange={setStarredOpen}>
         <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>Starred messages</DialogTitle></DialogHeader>
-          <div className="rounded-xl border border-dashed p-8 text-center"><Star className="mx-auto h-8 w-8 text-primary" /><p className="mt-3 font-medium">No starred messages yet</p><p className="mt-1 text-sm text-muted-foreground">Use the message menu to star important messages.</p></div>
+          <DialogHeader>
+            <DialogTitle>Starred messages</DialogTitle>
+          </DialogHeader>
+          <div className="rounded-xl border border-dashed p-8 text-center">
+            <Star className="mx-auto h-8 w-8 text-primary" />
+            <p className="mt-3 font-medium">No starred messages yet</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Use the message menu to star important messages.
+            </p>
+          </div>
         </DialogContent>
       </Dialog>
     </>

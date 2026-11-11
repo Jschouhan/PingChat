@@ -153,10 +153,22 @@ export function ChatSidebar({
         <span className="text-lg font-bold tracking-tight">Ping</span>
         <div className="ml-auto flex items-center gap-0.5">
           <NotificationsPopover userId={profile.id} onOpenChat={onSelect} />
-          <Button variant="ghost" size="icon" aria-label="Ping AI and smart tools" onClick={() => setFeaturesOpen(true)}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Ping AI and smart tools"
+            onClick={() => setFeaturesOpen(true)}
+          >
             <Sparkles className="h-5 w-5" />
           </Button>
-          <NewChatDialog myId={profile.id} trigger={<Button variant="outline" size="sm" className="h-8">New chat</Button>} />
+          <NewChatDialog
+            myId={profile.id}
+            trigger={
+              <Button variant="outline" size="sm" className="h-8">
+                New chat
+              </Button>
+            }
+          />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon" aria-label="Menu">

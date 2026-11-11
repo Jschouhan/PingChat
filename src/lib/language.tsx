@@ -49,7 +49,7 @@ function savedLanguage(): AppLanguage {
     "FranÃ§ais": "fr",
     Deutsch: "de",
     "Ø§Ù„Ø¹Ø±Ø¨ÙŠØ©": "ar",
-    "PortuguÃªs": "pt",
+    PortuguÃªs: "pt",
     "ä¸­æ–‡": "zh",
   };
   if (saved && legacy[saved]) return legacy[saved];
