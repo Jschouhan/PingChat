@@ -2,6 +2,7 @@
 
 Ping is a real-time chat application built with React, TypeScript, TanStack Start, and Supabase.
 Live here : https://myping-psi.vercel.app/
+
 ## Features
 
 - Direct and group chats, plus communities
