@@ -256,18 +256,23 @@ export function CallPanel({
     [chatId, myId],
   );
 
-  const markConnected = useCallback(async () => {
-    const callId = callIdRef.current;
-    if (!callId || !isCallerRef.current || connectedAtRef.current) return;
-    const connectedAt = new Date().toISOString();
-    connectedAtRef.current = connectedAt;
-    setCallDurationSeconds(0);
-    const { error } = await supabase
-      .from("call_history")
-      .update({ status: "answered" })
-      .eq("id", callId);
-    if (error) toast.error(`Could not update call history: ${error.message}`);
-  }, []);
+  const markConnected = useCallback(
+    async (connectedAt = new Date().toISOString()) => {
+      const callId = callIdRef.current;
+      if (!callId || connectedAtRef.current) return;
+      connectedAtRef.current = connectedAt;
+      setCallDurationSeconds(0);
+      send("call:connected", { from: myId, callId, connectedAt });
+      if (isCallerRef.current) {
+        const { error } = await supabase
+          .from("call_history")
+          .update({ status: "answered" })
+          .eq("id", callId);
+        if (error) toast.error(`Could not update call history: ${error.message}`);
+      }
+    },
+    [myId, send],
+  );
 
   const finalizeCall = useCallback(
     async (status: "completed" | "missed" | "rejected" | "cancelled" | "failed") => {
@@ -494,6 +499,15 @@ export function CallPanel({
             setPhase("active");
             void markConnected();
           });
+      })
+      .on("broadcast", { event: "call:connected" }, ({ payload }) => {
+        const p = payload as { from: string; callId: string; connectedAt: string };
+        if (p.from === myId || p.callId !== callIdRef.current || connectedAtRef.current) {
+          return;
+        }
+        connectedAtRef.current = p.connectedAt;
+        setCallDurationSeconds(0);
+        setPhase("active");
       })
       .on("broadcast", { event: "call:ice" }, ({ payload }) => {
         const p = payload as { from: string; candidate: RTCIceCandidateInit };

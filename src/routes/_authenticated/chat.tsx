@@ -65,7 +65,7 @@ function ChatPage() {
   const onlineIds = usePresence(user?.id);
 
   const { data: chats, isLoading } = useQuery({
-    queryKey: ["chat-overview"],
+    queryKey: ["chat-overview", user?.id],
     enabled: !!user,
     queryFn: async () => {
       const { data, error } = await supabase.rpc("get_chat_overview");

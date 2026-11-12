@@ -11,6 +11,8 @@ export interface Profile {
   last_seen: string;
   created_at?: string;
   updated_at?: string;
+  account_status?: "active" | "suspended" | "deletion_pending";
+  deletion_requested_at?: string | null;
 }
 
 export type ProfilePhotoVisibility = "everyone" | "contacts" | "nobody";

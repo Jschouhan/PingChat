@@ -52,7 +52,7 @@ export function AppShell({
     },
   });
   const { data: chats = [] } = useQuery({
-    queryKey: ["app-shell-call-chats"],
+    queryKey: ["app-shell-call-chats", user?.id],
     enabled: !!user,
     queryFn: async () => {
       const { data, error } = await supabase.rpc("get_chat_overview");

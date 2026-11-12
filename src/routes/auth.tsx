@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
-import { Loader2 } from "lucide-react";
+import { Github, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -75,6 +75,10 @@ function GoogleIcon() {
       />
     </svg>
   );
+}
+
+function GitHubIcon() {
+  return <Github className="h-4 w-4" aria-hidden />;
 }
 
 function WebRunnerScene() {
@@ -168,7 +172,7 @@ function AuthPage() {
   const { redirect: redirectTo } = Route.useSearch();
   const navigate = useNavigate();
   const router = useRouter();
-  const [busy, setBusy] = useState<"email" | "google" | "reset" | "resend" | null>(null);
+  const [busy, setBusy] = useState<"email" | "google" | "github" | "reset" | "resend" | null>(null);
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -177,6 +181,7 @@ function AuthPage() {
   const [phone, setPhone] = useState("");
   const [signedUp, setSignedUp] = useState(false);
   const [forgotMode, setForgotMode] = useState(false);
+  const [accountStatus, setAccountStatus] = useState<"suspended" | "deletion_pending" | null>(null);
   const [backendStatus, setBackendStatus] = useState<"checking" | "ready" | "unavailable">(
     "checking",
   );
@@ -201,28 +206,68 @@ function AuthPage() {
 
   // Post-auth destination: the auth gate's redirect param (deep links such
   // as invite URLs), or a value stashed before a full-page OAuth round-trip.
-  function goToApp() {
+  const goToApp = useCallback(() => {
     const dest = safeAppPath(takePostAuthRedirect()) ?? safeAppPath(redirectTo) ?? "/chat";
     if (dest === "/chat") {
       void navigate({ to: "/chat", replace: true });
     } else {
       router.history.replace(dest);
     }
+  }, [navigate, redirectTo, router]);
+
+  const continueExistingSession = useCallback(async () => {
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) return;
+    const { data: profile, error } = await supabase
+      .from("profiles")
+      .select("account_status")
+      .eq("id", data.session.user.id)
+      .maybeSingle();
+    if (error) throw error;
+    if (profile?.account_status === "suspended" || profile?.account_status === "deletion_pending") {
+      setAccountStatus(profile.account_status);
+      return;
+    }
+    goToApp();
+  }, [goToApp]);
+
+  async function reactivateAccount() {
+    setBusy("email");
+    try {
+      const { error } = await supabase.rpc(
+        accountStatus === "deletion_pending" ? "cancel_account_deletion" : "reactivate_account",
+      );
+      if (error) throw error;
+      setAccountStatus(null);
+      toast.success(
+        accountStatus === "deletion_pending"
+          ? "Deletion cancelled — your account is restored."
+          : "Account reactivated.",
+      );
+      goToApp();
+    } catch (error) {
+      toast.error("Could not reactivate account", {
+        description: error instanceof Error ? error.message : "Please try again.",
+      });
+    } finally {
+      setBusy(null);
+    }
   }
 
   // Already signed in? Go straight to the app.
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      if (data.session) goToApp();
-    });
+    void continueExistingSession().catch((error) =>
+      toast.error("Could not check account status", {
+        description: error instanceof Error ? error.message : "Please try again.",
+      }),
+    );
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "SIGNED_IN") goToApp();
+      if (event === "SIGNED_IN") void continueExistingSession();
     });
     return () => subscription.unsubscribe();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [navigate, router, redirectTo]);
+  }, [continueExistingSession]);
 
   function validate(): string | null {
     const e = emailSchema.safeParse(email);
@@ -251,10 +296,15 @@ function AuthPage() {
         const cleanPhone = normalizePhone(phone)!;
 
         // Both must be unique across the app — check before creating the user.
-        const [{ data: usernameFree }, { data: phoneFree }] = await Promise.all([
+        const [
+          { data: usernameFree, error: usernameError },
+          { data: phoneFree, error: phoneError },
+        ] = await Promise.all([
           supabase.rpc("is_username_available", { _username: cleanUsername }),
           supabase.rpc("is_phone_available", { _phone: cleanPhone }),
         ]);
+        if (usernameError) throw usernameError;
+        if (phoneError) throw phoneError;
         if (usernameFree === false) {
           toast.error("That username is already taken", {
             description: "Pick a different one.",
@@ -294,7 +344,7 @@ function AuthPage() {
         if (error) throw error;
       }
 
-      goToApp();
+      await continueExistingSession();
     } catch (e) {
       const message = e instanceof Error ? e.message : "Please try again.";
       toast.error(mode === "signup" ? "Could not create account" : "Sign-in failed", {
@@ -333,19 +383,19 @@ function AuthPage() {
     }
   }
 
-  async function handleGoogle() {
-    setBusy("google");
+  async function handleOAuth(provider: "google" | "github", label: string) {
+    setBusy(provider);
     try {
       // A full-page OAuth round-trip drops the redirect param — stash it.
       stashPostAuthRedirect(safeAppPath(redirectTo) ?? "/chat");
       const { data, error } = await supabase.auth.signInWithOAuth({
-        provider: "google",
+        provider,
         options: {
           redirectTo: `${window.location.origin}/auth`,
         },
       });
       if (error) {
-        toast.error("Google sign-in failed", {
+        toast.error(`${label} sign-in failed`, {
           description: error.message,
         });
         return;
@@ -355,9 +405,21 @@ function AuthPage() {
       } else {
         goToApp();
       }
+    } catch (error) {
+      toast.error(`${label} sign-in failed`, {
+        description: error instanceof Error ? error.message : "Please try again.",
+      });
     } finally {
       setBusy(null);
     }
+  }
+
+  function handleGoogle() {
+    return handleOAuth("google", "Google");
+  }
+
+  function handleGitHub() {
+    return handleOAuth("github", "GitHub");
   }
 
   async function handleForgotPassword() {
@@ -437,7 +499,33 @@ function AuthPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-5 px-0">
-              {signedUp ? (
+              {accountStatus ? (
+                <div className="space-y-4 rounded-xl border border-primary/30 bg-primary/5 p-4">
+                  <p className="text-sm text-muted-foreground">
+                    {accountStatus === "deletion_pending"
+                      ? "Your account is scheduled for permanent deletion. You can recover it during the 30-day recovery period."
+                      : "Your account is temporarily suspended. Reactivate it to continue using Ping."}
+                  </p>
+                  <Button
+                    className="w-full"
+                    onClick={() => void reactivateAccount()}
+                    disabled={busy !== null}
+                  >
+                    {busy === "email" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                    {accountStatus === "deletion_pending"
+                      ? "Cancel deletion and recover"
+                      : "Reactivate account"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="w-full"
+                    onClick={() => void supabase.auth.signOut()}
+                    disabled={busy !== null}
+                  >
+                    Sign out
+                  </Button>
+                </div>
+              ) : signedUp ? (
                 <div className="space-y-3">
                   <Button
                     className="w-full"
@@ -538,7 +626,7 @@ function AuthPage() {
                   <Button
                     className="w-full"
                     onClick={() => void handleEmailAuth()}
-                    disabled={busy !== null || backendStatus !== "ready"}
+                    disabled={busy !== null}
                   >
                     {busy === "email" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                     {mode === "signin" ? "Sign in" : "Create account"}
@@ -561,7 +649,7 @@ function AuthPage() {
                     variant="outline"
                     className="w-full gap-2"
                     onClick={() => void handleGoogle()}
-                    disabled={busy !== null || backendStatus !== "ready"}
+                    disabled={busy !== null}
                   >
                     {busy === "google" ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -569,6 +657,19 @@ function AuthPage() {
                       <GoogleIcon />
                     )}
                     Continue with Google
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="w-full gap-2"
+                    onClick={() => void handleGitHub()}
+                    disabled={busy !== null}
+                  >
+                    {busy === "github" ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <GitHubIcon />
+                    )}
+                    Continue with GitHub
                   </Button>
                 </>
               )}

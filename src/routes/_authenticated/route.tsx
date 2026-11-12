@@ -20,6 +20,17 @@ export const Route = createFileRoute("/_authenticated")({
         search: { redirect: location.href },
       });
     }
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("account_status")
+      .eq("id", session.user.id)
+      .maybeSingle();
+    if (profile?.account_status === "suspended" || profile?.account_status === "deletion_pending") {
+      throw redirect({
+        to: "/auth",
+        search: { redirect: location.href },
+      });
+    }
   },
 
   component: () => <Outlet />,

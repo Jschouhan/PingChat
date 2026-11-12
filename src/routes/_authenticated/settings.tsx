@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { createFileRoute } from "@tanstack/react-router";
 import {
@@ -107,16 +107,19 @@ function SettingsPage() {
   const [search, setSearch] = useState("");
   const { language, setLanguage, t } = useLanguage();
   const { targetLanguage, setTargetLanguage } = useTranslationPreference();
-  const titleFor = (id: string, fallback: string) => {
-    const key = sectionMessageKeys[id as keyof typeof sectionMessageKeys];
-    return key ? t(key) : fallback;
-  };
+  const titleFor = useCallback(
+    (id: string, fallback: string) => {
+      const key = sectionMessageKeys[id as keyof typeof sectionMessageKeys];
+      return key ? t(key) : fallback;
+    },
+    [t],
+  );
   const filtered = useMemo(
     () =>
       sections.filter((s) =>
         `${titleFor(s.id, s.title)} ${s.detail}`.toLowerCase().includes(search.toLowerCase()),
       ),
-    [search, language],
+    [search, titleFor],
   );
 
   if (!profile)

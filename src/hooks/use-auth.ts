@@ -1,32 +1,41 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { User } from "@supabase/supabase-js";
 
 import { supabase } from "@/integrations/supabase/client";
 import type { PrivacyPreferences, Profile } from "@/lib/types";
 
 /** Columns readable through general profile reads (phone is owner-only). */
-const PROFILE_COLUMNS = "id,username,display_name,avatar_url,bio,last_seen,created_at,updated_at";
+const PROFILE_COLUMNS =
+  "id,username,display_name,avatar_url,bio,last_seen,created_at,updated_at,account_status,deletion_requested_at";
 
 /** Reactive auth user — null when signed out. */
 export function useAuthUser() {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const previousUserId = useRef<string | null>(null);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
+      previousUserId.current = data.user?.id ?? null;
       setUser(data.user);
       setLoading(false);
     });
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
+      const nextUser = session?.user ?? null;
+      if (!nextUser || (previousUserId.current && previousUserId.current !== nextUser.id)) {
+        queryClient.clear();
+      }
+      previousUserId.current = nextUser?.id ?? null;
+      setUser(nextUser);
       setLoading(false);
     });
     return () => subscription.unsubscribe();
-  }, []);
+  }, [queryClient]);
 
   return { user, loading };
 }
