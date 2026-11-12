@@ -7,8 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { PrivacyPreferences, Profile } from "@/lib/types";
 
 /** Columns readable through general profile reads (phone is owner-only). */
-const PROFILE_COLUMNS =
-  "id,username,display_name,avatar_url,bio,last_seen,created_at,updated_at,account_status,deletion_requested_at";
+const PROFILE_COLUMNS = "id,username,display_name,avatar_url,bio,last_seen,created_at,updated_at";
 
 /** Reactive auth user — null when signed out. */
 export function useAuthUser() {

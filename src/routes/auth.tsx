@@ -223,7 +223,13 @@ function AuthPage() {
       .select("account_status")
       .eq("id", data.session.user.id)
       .maybeSingle();
-    if (error) throw error;
+    // Account lifecycle is additive. Allow authentication to continue while
+    // an older deployment is still waiting for the lifecycle migration.
+    const lifecycleUnavailable =
+      error?.code === "42703" ||
+      error?.code === "PGRST204" ||
+      error?.message.toLowerCase().includes("account_status");
+    if (error && !lifecycleUnavailable) throw error;
     if (profile?.account_status === "suspended" || profile?.account_status === "deletion_pending") {
       setAccountStatus(profile.account_status);
       return;
