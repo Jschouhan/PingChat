@@ -1,6 +1,7 @@
 import { Outlet, createFileRoute, redirect } from "@tanstack/react-router";
 
 import { supabase } from "@/integrations/supabase/client";
+import { getAccountStatus } from "@/lib/account-status";
 
 // Auth gate: every route under _authenticated requires a live session.
 // ssr: false because prerender has no session to check.
@@ -20,17 +21,15 @@ export const Route = createFileRoute("/_authenticated")({
         search: { redirect: location.href },
       });
     }
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("account_status")
-      .eq("id", session.user.id)
-      .maybeSingle();
-    if (profile?.account_status === "suspended" || profile?.account_status === "deletion_pending") {
+    const status = await getAccountStatus();
+    if (status === "suspended" || status === "deletion_pending") {
       throw redirect({
         to: "/auth",
         search: { redirect: location.href },
       });
     }
+    // `profile_missing` is expected on first OAuth login; useProfile creates
+    // the profile with this same auth user ID when the route loads.
   },
 
   component: () => <Outlet />,

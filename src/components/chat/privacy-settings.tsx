@@ -14,6 +14,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
 import { usePrivacyPreferences } from "@/hooks/use-auth";
+import { assertCurrentUserId, logDataApiError } from "@/lib/auth-identity";
 import type { PrivacyPreferences, ProfilePhotoVisibility } from "@/lib/types";
 
 interface PrivacySettingsProps {
@@ -37,26 +38,50 @@ export function PrivacySettings({ userId }: PrivacySettingsProps) {
   }, [data]);
 
   async function update(patch: Partial<PrivacyPreferences>) {
+    setSaving(true);
+    try {
+      await assertCurrentUserId(userId);
+    } catch (error) {
+      setSaving(false);
+      toast.error("Could not verify the signed-in account", {
+        description: error instanceof Error ? error.message : "Refresh the page and try again.",
+      });
+      return;
+    }
     const next = { ...(draft ?? { user_id: userId, ...defaults }), ...patch };
     setDraft(next);
-    setSaving(true);
-    const { error: saveError } = await supabase.from("privacy_preferences").upsert({
-      user_id: userId,
-      online_status_visible: next.online_status_visible,
-      last_seen_visible: next.last_seen_visible,
-      profile_photo_visibility: next.profile_photo_visibility,
-      read_receipts_enabled: next.read_receipts_enabled,
-    });
+    const { error: saveError, status: saveStatus } = await supabase
+      .from("privacy_preferences")
+      .upsert({
+        user_id: userId,
+        online_status_visible: next.online_status_visible,
+        last_seen_visible: next.last_seen_visible,
+        profile_photo_visibility: next.profile_photo_visibility,
+        read_receipts_enabled: next.read_receipts_enabled,
+      });
     setSaving(false);
     if (saveError) {
+      logDataApiError("Save privacy preferences", saveError, saveStatus);
       setDraft(data ?? null);
-      toast.error("Could not save privacy settings", { description: saveError.message });
+      toast.error("Could not save privacy settings", {
+        description: "Your settings were not saved. Check your connection and try again.",
+      });
       return;
     }
     await refetch();
     toast.success("Privacy settings updated");
   }
 
+  if (error) {
+    return (
+      <div className="rounded-xl border border-destructive/30 p-4 text-sm text-destructive">
+        <p>Privacy settings could not be loaded. Please try again.</p>
+        <button type="button" className="mt-2 underline" onClick={() => void refetch()}>
+          Retry
+        </button>
+      </div>
+    );
+  }
   if (isLoading || !draft) {
     return (
       <div className="flex items-center gap-2 rounded-xl border p-4 text-sm text-muted-foreground">
@@ -64,14 +89,6 @@ export function PrivacySettings({ userId }: PrivacySettingsProps) {
       </div>
     );
   }
-  if (error) {
-    return (
-      <div className="rounded-xl border border-destructive/30 p-4 text-sm text-destructive">
-        Privacy settings could not be loaded. Please try again.
-      </div>
-    );
-  }
-
   return (
     <div className="divide-y rounded-xl border">
       <PrivacySwitch

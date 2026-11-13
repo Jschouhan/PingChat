@@ -11,7 +11,15 @@ import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
-import { safeAppPath, stashPostAuthRedirect, takePostAuthRedirect } from "@/lib/auth-redirect";
+import { getAccountStatus } from "@/lib/account-status";
+import {
+  authErrorMessage,
+  getAuthRedirect,
+  logAuthError,
+  safeAppPath,
+  stashPostAuthRedirect,
+  takePostAuthRedirect,
+} from "@/lib/auth-redirect";
 
 const emailSchema = z.string().trim().email("Enter a valid email address");
 const passwordSchema = z.string().min(8, "Password must be at least 8 characters");
@@ -186,6 +194,18 @@ function AuthPage() {
     "checking",
   );
 
+  // Supabase JS detects and exchanges PKCE `code` values during client
+  // initialization. Surface callback failures once without handling the code
+  // a second time (which would race the SDK's exchange).
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const error = params.get("error_description") ?? params.get("error");
+    if (!error) return;
+    logAuthError("OAuth callback", error);
+    toast.error("Could not complete sign-in", { description: authErrorMessage(error) });
+    window.history.replaceState({}, document.title, window.location.pathname);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     const checkHealth = async () => {
@@ -216,43 +236,29 @@ function AuthPage() {
   }, [navigate, redirectTo, router]);
 
   const continueExistingSession = useCallback(async () => {
-    const { data } = await supabase.auth.getSession();
+    const { data, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError) throw sessionError;
     if (!data.session) return;
-    const { data: profile, error } = await supabase
-      .from("profiles")
-      .select("account_status")
-      .eq("id", data.session.user.id)
-      .maybeSingle();
-    // Account lifecycle is additive. Allow authentication to continue while
-    // an older deployment is still waiting for the lifecycle migration.
-    const lifecycleUnavailable =
-      error?.code === "42703" ||
-      error?.code === "PGRST204" ||
-      error?.message.toLowerCase().includes("account_status");
-    if (error && !lifecycleUnavailable) throw error;
-    if (profile?.account_status === "suspended" || profile?.account_status === "deletion_pending") {
-      setAccountStatus(profile.account_status);
+    const status = await getAccountStatus();
+    if (status === "suspended" || status === "deletion_pending") {
+      setAccountStatus(status);
       return;
     }
+    // New OAuth users have no profile until the existing useProfile bootstrap
+    // runs in the app. Keep that distinct from a verified active account.
     goToApp();
   }, [goToApp]);
 
-  async function reactivateAccount() {
+  async function cancelAccountDeletion() {
     setBusy("email");
     try {
-      const { error } = await supabase.rpc(
-        accountStatus === "deletion_pending" ? "cancel_account_deletion" : "reactivate_account",
-      );
+      const { error } = await supabase.rpc("cancel_account_deletion");
       if (error) throw error;
       setAccountStatus(null);
-      toast.success(
-        accountStatus === "deletion_pending"
-          ? "Deletion cancelled — your account is restored."
-          : "Account reactivated.",
-      );
+      toast.success("Deletion cancelled — your account is restored.");
       goToApp();
     } catch (error) {
-      toast.error("Could not reactivate account", {
+      toast.error("Could not cancel account deletion", {
         description: error instanceof Error ? error.message : "Please try again.",
       });
     } finally {
@@ -262,15 +268,28 @@ function AuthPage() {
 
   // Already signed in? Go straight to the app.
   useEffect(() => {
-    void continueExistingSession().catch((error) =>
+    const reportStatusFailure = () =>
       toast.error("Could not check account status", {
-        description: error instanceof Error ? error.message : "Please try again.",
-      }),
-    );
+        description: "We couldn't verify your account status. Check your connection and try again.",
+      });
+    void continueExistingSession().catch((error) => {
+      logAuthError("Account status verification", error);
+      reportStatusFailure();
+    });
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "SIGNED_IN") void continueExistingSession();
+      // Supabase holds its auth lock while notifying listeners. Defer follow-up
+      // Supabase requests until the callback returns, or OAuth code exchange can
+      // deadlock while checking the session/profile.
+      if (event === "SIGNED_IN") {
+        window.setTimeout(() => {
+          void continueExistingSession().catch((error) => {
+            logAuthError("Account status verification after sign-in", error);
+            reportStatusFailure();
+          });
+        }, 0);
+      }
     });
     return () => subscription.unsubscribe();
   }, [continueExistingSession]);
@@ -333,7 +352,7 @@ function AuthPage() {
               username: cleanUsername,
               phone: cleanPhone,
             },
-            emailRedirectTo: window.location.origin,
+            emailRedirectTo: getAuthRedirect("/auth"),
           },
         });
         if (error) throw error;
@@ -352,12 +371,9 @@ function AuthPage() {
 
       await continueExistingSession();
     } catch (e) {
-      const message = e instanceof Error ? e.message : "Please try again.";
+      logAuthError(mode === "signup" ? "Email sign-up" : "Email sign-in", e);
       toast.error(mode === "signup" ? "Could not create account" : "Sign-in failed", {
-        description:
-          mode === "signin" && message.toLowerCase() === "invalid login credentials"
-            ? "Invalid email or password. If you just signed up, confirm your email before signing in."
-            : message,
+        description: authErrorMessage(e),
       });
     } finally {
       setBusy(null);
@@ -374,7 +390,7 @@ function AuthPage() {
       const { error } = await supabase.auth.resend({
         type: "signup",
         email: email.trim(),
-        options: { emailRedirectTo: window.location.origin },
+        options: { emailRedirectTo: getAuthRedirect("/auth") },
       });
       if (error) throw error;
       toast.success("Confirmation email sent", {
@@ -396,13 +412,12 @@ function AuthPage() {
       stashPostAuthRedirect(safeAppPath(redirectTo) ?? "/chat");
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider,
-        options: {
-          redirectTo: `${window.location.origin}/auth`,
-        },
+        options: { redirectTo: getAuthRedirect("/auth") },
       });
       if (error) {
+        logAuthError(`${label} OAuth start`, error);
         toast.error(`${label} sign-in failed`, {
-          description: error.message,
+          description: authErrorMessage(error),
         });
         return;
       }
@@ -412,8 +427,9 @@ function AuthPage() {
         goToApp();
       }
     } catch (error) {
+      logAuthError(`${label} OAuth start`, error);
       toast.error(`${label} sign-in failed`, {
-        description: error instanceof Error ? error.message : "Please try again.",
+        description: authErrorMessage(error),
       });
     } finally {
       setBusy(null);
@@ -437,7 +453,7 @@ function AuthPage() {
     setBusy("reset");
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: `${window.location.origin}/reset-password`,
+        redirectTo: getAuthRedirect("/reset-password"),
       });
       if (error) throw error;
       toast.success("Password reset email sent", {
@@ -510,18 +526,18 @@ function AuthPage() {
                   <p className="text-sm text-muted-foreground">
                     {accountStatus === "deletion_pending"
                       ? "Your account is scheduled for permanent deletion. You can recover it during the 30-day recovery period."
-                      : "Your account is temporarily suspended. Reactivate it to continue using Ping."}
+                      : "Your account is suspended. Contact Ping support if you believe this is a mistake."}
                   </p>
-                  <Button
-                    className="w-full"
-                    onClick={() => void reactivateAccount()}
-                    disabled={busy !== null}
-                  >
-                    {busy === "email" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                    {accountStatus === "deletion_pending"
-                      ? "Cancel deletion and recover"
-                      : "Reactivate account"}
-                  </Button>
+                  {accountStatus === "deletion_pending" ? (
+                    <Button
+                      className="w-full"
+                      onClick={() => void cancelAccountDeletion()}
+                      disabled={busy !== null}
+                    >
+                      {busy === "email" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                      Cancel deletion and recover
+                    </Button>
+                  ) : null}
                   <Button
                     variant="outline"
                     className="w-full"

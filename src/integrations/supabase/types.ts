@@ -463,29 +463,21 @@ export type Database = {
         };
         Insert: {
           avatar_url?: string | null;
-          account_status?: string;
           bio?: string;
-          created_at?: string;
           display_name: string;
           id: string;
           last_seen?: string;
           phone?: string | null;
           updated_at?: string;
           username: string;
-          deletion_requested_at?: string | null;
         };
         Update: {
           avatar_url?: string | null;
-          account_status?: string;
           bio?: string;
-          created_at?: string;
           display_name?: string;
-          id?: string;
           last_seen?: string;
           phone?: string | null;
-          updated_at?: string;
           username?: string;
-          deletion_requested_at?: string | null;
         };
         Relationships: [];
       };
@@ -570,13 +562,14 @@ export type Database = {
           unread_count: number;
         }[];
       };
+      get_my_account_status: { Args: never; Returns: string };
       is_phone_available: { Args: { _phone: string }; Returns: boolean };
       is_username_available: { Args: { _username: string }; Returns: boolean };
       my_phone: { Args: never; Returns: string };
       request_account_deletion: { Args: never; Returns: string };
       cancel_account_deletion: { Args: never; Returns: undefined };
-      suspend_account: { Args: never; Returns: undefined };
-      reactivate_account: { Args: never; Returns: undefined };
+      suspend_account: { Args: { target_user_id: string }; Returns: undefined };
+      reactivate_account: { Args: { target_user_id: string }; Returns: undefined };
     };
     Enums: {
       chat_type: "direct" | "group";
