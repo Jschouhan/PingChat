@@ -55,7 +55,12 @@ import type { CallHistory, ChatMember, ChatMessage, ChatOverview, Profile } from
 import { cn } from "@/lib/utils";
 import { useTranslationPreference } from "@/lib/translation-preference";
 import { chatThemePresets } from "@/lib/chat-themes";
-import { downloadScheduledCallIcs, getCalendarProviderUrl, toLocalDateTimeInput, type ScheduledCallCalendarEvent } from "@/lib/scheduled-call-calendar";
+import {
+  downloadScheduledCallIcs,
+  getCalendarProviderUrl,
+  toLocalDateTimeInput,
+  type ScheduledCallCalendarEvent,
+} from "@/lib/scheduled-call-calendar";
 import { useTheme } from "@/lib/theme";
 
 import { CallPanel, type CallMode } from "./call-panel";
@@ -86,7 +91,14 @@ interface ChatWindowProps {
 }
 
 /** The open conversation: header, realtime messages, typing, composer. */
-export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted, scheduledCallId }: ChatWindowProps) {
+export function ChatWindow({
+  chat,
+  profile,
+  onlineIds,
+  onBack,
+  onLeftOrDeleted,
+  scheduledCallId,
+}: ChatWindowProps) {
   const queryClient = useQueryClient();
   const myId = profile.id;
   const chatId = chat.chat_id;
@@ -103,7 +115,9 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted, 
   const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false);
   const [scheduleTime, setScheduleTime] = useState("");
   const [scheduleType, setScheduleType] = useState<"audio" | "video">("audio");
-  const [scheduleTimeZone, setScheduleTimeZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+  const [scheduleTimeZone, setScheduleTimeZone] = useState(
+    () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+  );
   const [scheduleBusy, setScheduleBusy] = useState(false);
   const [scheduleCreatedId, setScheduleCreatedId] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -121,7 +135,9 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted, 
     queryFn: async () => {
       const { data, error } = await supabase
         .from("chat_member_settings")
-        .select("theme, background_image_path, background_position_x, background_position_y, background_zoom, background_fit, background_overlay_opacity")
+        .select(
+          "theme, background_image_path, background_position_x, background_position_y, background_zoom, background_fit, background_overlay_opacity",
+        )
         .eq("chat_id", chatId)
         .eq("user_id", myId)
         .maybeSingle();
@@ -129,8 +145,15 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted, 
       return data;
     },
   });
-  const customBackgroundUrl = useSignedUrl("chat-backgrounds", personalSettings?.background_image_path);
-  const { data: scheduledCallResult, isLoading: scheduledCallLoading, isError: scheduledCallError } = useQuery({
+  const customBackgroundUrl = useSignedUrl(
+    "chat-backgrounds",
+    personalSettings?.background_image_path,
+  );
+  const {
+    data: scheduledCallResult,
+    isLoading: scheduledCallLoading,
+    isError: scheduledCallError,
+  } = useQuery({
     queryKey: ["scheduled-call-link", scheduledCallId],
     enabled: !!scheduledCallId && !scheduledCallDismissed,
     queryFn: async () => {
@@ -146,7 +169,11 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted, 
   const { data: chatSettings } = useQuery({
     queryKey: ["chat-settings", chatId],
     queryFn: async () => {
-      const { data, error } = await supabase.from("chats").select("disappearing_after_seconds").eq("id", chatId).single();
+      const { data, error } = await supabase
+        .from("chats")
+        .select("disappearing_after_seconds")
+        .eq("id", chatId)
+        .single();
       if (error) throw error;
       return data;
     },
@@ -203,20 +230,27 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted, 
       const nextExpiry = messages.reduce((soonest, message) => {
         if (!message.expires_at) return soonest;
         const timestamp = Date.parse(message.expires_at);
-        return Number.isFinite(timestamp) && timestamp > now ? Math.min(soonest, timestamp) : soonest;
+        return Number.isFinite(timestamp) && timestamp > now
+          ? Math.min(soonest, timestamp)
+          : soonest;
       }, Number.POSITIVE_INFINITY);
       if (!Number.isFinite(nextExpiry)) return;
-      timer = window.setTimeout(() => {
-        const now = Date.now();
-        removeExpired(now);
-        void queryClient.invalidateQueries({ queryKey: ["chat-overview"] });
-        scheduleNext(now);
-      }, Math.max(1, Math.min(nextExpiry - now, 2_147_483_647)));
+      timer = window.setTimeout(
+        () => {
+          const now = Date.now();
+          removeExpired(now);
+          void queryClient.invalidateQueries({ queryKey: ["chat-overview"] });
+          scheduleNext(now);
+        },
+        Math.max(1, Math.min(nextExpiry - now, 2_147_483_647)),
+      );
     };
     const now = Date.now();
     if (messages.some((message) => isMessageExpired(message.expires_at, now))) removeExpired(now);
     scheduleNext(now);
-    return () => { if (timer !== undefined) window.clearTimeout(timer); };
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
   }, [chatId, messages, queryClient]);
 
   const { data: callHistory = [] } = useQuery({
@@ -252,8 +286,11 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted, 
     [members, myId],
   );
 
-  const isAdmin = members?.some((member) => member.user_id === myId && member.role === "admin") ?? false;
-  useEffect(() => { setScheduledCallDismissed(false); }, [scheduledCallId]);
+  const isAdmin =
+    members?.some((member) => member.user_id === myId && member.role === "admin") ?? false;
+  useEffect(() => {
+    setScheduledCallDismissed(false);
+  }, [scheduledCallId]);
 
   // Realtime: new/edited/deleted messages, receipts, reactions, typing.
   useEffect(() => {
@@ -406,7 +443,9 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted, 
     const { data, error } = await supabase
       .from("chat_member_settings")
       .upsert({ chat_id: chatId, user_id: myId, ...patch }, { onConflict: "chat_id,user_id" })
-      .select("theme, background_image_path, background_position_x, background_position_y, background_zoom, background_fit, background_overlay_opacity")
+      .select(
+        "theme, background_image_path, background_position_x, background_position_y, background_zoom, background_fit, background_overlay_opacity",
+      )
       .single();
     if (error) {
       toast.error("Could not save this chat theme", { description: error.message });
@@ -417,17 +456,26 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted, 
   }
 
   async function changeDisappearingDuration(seconds: number) {
-    const { error } = await supabase.rpc("set_chat_disappearing", { _chat_id: chatId, _seconds: seconds });
+    const { error } = await supabase.rpc("set_chat_disappearing", {
+      _chat_id: chatId,
+      _seconds: seconds,
+    });
     if (error) {
       toast.error("Could not change disappearing messages", { description: error.message });
       return;
     }
     queryClient.setQueryData(["chat-settings", chatId], { disappearing_after_seconds: seconds });
     setDisappearingDialogOpen(false);
-    toast.success(seconds ? "Disappearing messages enabled for new messages" : "Disappearing messages turned off");
+    toast.success(
+      seconds
+        ? "Disappearing messages enabled for new messages"
+        : "Disappearing messages turned off",
+    );
   }
 
-  function startCallWithPeer(mode: CallMode) { setStartCall(mode); }
+  function startCallWithPeer(mode: CallMode) {
+    setStartCall(mode);
+  }
 
   async function scheduleCall() {
     const date = new Date(scheduleTime);
@@ -656,7 +704,9 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted, 
 
   const typingNames = [...typingMap.values()];
   const normalizedSearch = messageSearch.trim().toLowerCase();
-  const availableMessages = (messages ?? []).filter((message) => !isMessageExpired(message.expires_at));
+  const availableMessages = (messages ?? []).filter(
+    (message) => !isMessageExpired(message.expires_at),
+  );
   const visibleMessages = normalizedSearch
     ? availableMessages.filter((message) => {
         const replyText = message.reply_to?.content ?? "";
@@ -810,11 +860,13 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted, 
             <DropdownMenuItem onSelect={() => setDisappearingDialogOpen(true)}>
               <Trash2 className="mr-2 h-4 w-4" /> Disappearing messages
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => {
-              setScheduleCreatedId(null);
-              setScheduleTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
-              setScheduleDialogOpen(true);
-            }}>
+            <DropdownMenuItem
+              onSelect={() => {
+                setScheduleCreatedId(null);
+                setScheduleTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+                setScheduleDialogOpen(true);
+              }}
+            >
               <CalendarPlus className="mr-2 h-4 w-4" /> Schedule call
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void togglePin()}>
@@ -912,7 +964,7 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted, 
                   startCallWithPeer(scheduledCallLink.call_type === "video" ? "video" : "audio");
                   setScheduledCallDismissed(true);
                 }}
-                >
+              >
                 Start {scheduledCallLink.call_type === "video" ? "video" : "voice"} call
               </Button>
             ) : null}
@@ -1062,13 +1114,20 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted, 
         ref={scrollRef}
         className="chat-wallpaper min-h-0 flex-1 overflow-y-auto overscroll-contain chat-scrollbar"
         style={(() => {
-          const preset = chatThemePresets.find((item) => item.value === (personalSettings?.theme ?? "default"));
-          const style: CSSProperties = { backgroundColor: preset?.[colorMode] ?? (colorMode === "dark" ? "#20211f" : "#f3ead7") };
+          const preset = chatThemePresets.find(
+            (item) => item.value === (personalSettings?.theme ?? "default"),
+          );
+          const style: CSSProperties = {
+            backgroundColor: preset?.[colorMode] ?? (colorMode === "dark" ? "#20211f" : "#f3ead7"),
+          };
           if (customBackgroundUrl) {
             const opacity = personalSettings?.background_overlay_opacity ?? 0.3;
             style.backgroundImage = `linear-gradient(rgba(15, 23, 42, ${opacity}), rgba(15, 23, 42, ${opacity})), url("${customBackgroundUrl}")`;
             style.backgroundPosition = `${personalSettings?.background_position_x ?? 50}% ${personalSettings?.background_position_y ?? 50}%`;
-            style.backgroundSize = (personalSettings?.background_zoom ?? 1) === 1 ? (personalSettings?.background_fit ?? "cover") : `${(personalSettings?.background_zoom ?? 1) * 100}% auto`;
+            style.backgroundSize =
+              (personalSettings?.background_zoom ?? 1) === 1
+                ? (personalSettings?.background_fit ?? "cover")
+                : `${(personalSettings?.background_zoom ?? 1) * 100}% auto`;
             style.backgroundRepeat = "no-repeat";
           }
           return style;

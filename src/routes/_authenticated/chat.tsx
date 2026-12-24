@@ -23,7 +23,11 @@ import { cn } from "@/lib/utils";
 
 const searchSchema = (
   search: Record<string, unknown>,
-): { chat?: string | undefined; invite?: string | undefined; scheduledCall?: string | undefined } => ({
+): {
+  chat?: string | undefined;
+  invite?: string | undefined;
+  scheduledCall?: string | undefined;
+} => ({
   chat: typeof search["chat"] === "string" ? search["chat"] : undefined,
   invite: typeof search["invite"] === "string" ? search["invite"] : undefined,
   scheduledCall: typeof search["scheduledCall"] === "string" ? search["scheduledCall"] : undefined,
