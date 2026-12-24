@@ -9,6 +9,7 @@ export default tseslint.config(
   {
     ignores: [
       ".amplify-hosting/**",
+      ".venv/**",
       "node_modules/**",
       "dist/**",
       "build/**",
