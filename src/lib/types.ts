@@ -79,6 +79,7 @@ export interface ReplyPreview {
   content: string;
   type: MessageType;
   deleted_at: string | null;
+  expires_at?: string | null;
   sender: { display_name: string } | null;
 }
 
@@ -98,6 +99,7 @@ export interface ChatMessage {
   edited_at: string | null;
   deleted_at: string | null;
   created_at: string;
+  expires_at?: string | null;
   attachments: Attachment[];
   reactions: Reaction[];
   receipts: Receipt[];

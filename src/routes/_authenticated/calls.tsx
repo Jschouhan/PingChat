@@ -2,17 +2,58 @@ import { useEffect, useMemo, useState } from "react";
 
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { ArrowDownLeft, ArrowUpRight, Clock3, Phone, PhoneMissed, Video } from "lucide-react";
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Clock3,
+  Download,
+  ExternalLink,
+  Phone,
+  PhoneMissed,
+  Pencil,
+  Share2,
+  Trash2,
+  Video,
+} from "lucide-react";
 
 import { AppShell } from "@/components/chat/app-shell";
 import { CallPanel, type CallMode } from "@/components/chat/call-panel";
 import { UserAvatar } from "@/components/chat/user-avatar";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { useProfile } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
+import type { Database } from "@/integrations/supabase/types";
 import { chatAvatarPath, chatTitle } from "@/lib/chat-utils";
+import {
+  downloadScheduledCallIcs,
+  getCalendarProviderUrl,
+  getScheduledCallLink,
+  toLocalDateTimeInput,
+  type ScheduledCallCalendarEvent,
+} from "@/lib/scheduled-call-calendar";
 import type { CallHistory, ChatOverview } from "@/lib/types";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/calls")({
   head: () => ({
@@ -36,6 +77,12 @@ function CallsPage() {
   const queryClient = useQueryClient();
   const [activeCall, setActiveCall] = useState<{ chat: ChatOverview; mode: CallMode } | null>(null);
   const [callType, setCallType] = useState<"all" | "recent" | "audio" | "video">("all");
+  const [scheduleActionBusy, setScheduleActionBusy] = useState(false);
+  const [editingSchedule, setEditingSchedule] = useState<
+    Database["public"]["Tables"]["scheduled_calls"]["Row"] | null
+  >(null);
+  const [editScheduleTime, setEditScheduleTime] = useState("");
+  const [editScheduleType, setEditScheduleType] = useState<"audio" | "video">("audio");
   const pageSize = 50;
   const { data: user } = useQuery({
     queryKey: ["calls-user"],
@@ -49,6 +96,40 @@ function CallsPage() {
       const { data, error } = await supabase.rpc("get_chat_overview");
       if (error) throw error;
       return (data ?? []) as ChatOverview[];
+    },
+  });
+  const {
+    data: scheduledCalls = [],
+    isLoading: isScheduledCallsLoading,
+    isError: isScheduledCallsError,
+  } = useQuery({
+    queryKey: ["scheduled-calls", user?.id],
+    enabled: !!user,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("scheduled_calls")
+        .select("*")
+        .eq("user_id", user!.id)
+        .gte("starts_at", new Date().toISOString())
+        .order("starts_at", { ascending: true });
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const scheduledChatIds = useMemo(
+    () => [...new Set(scheduledCalls.map((scheduled) => scheduled.chat_id))],
+    [scheduledCalls],
+  );
+  const { data: scheduledMembers = [] } = useQuery({
+    queryKey: ["scheduled-call-members", user?.id, scheduledChatIds],
+    enabled: !!user && scheduledChatIds.length > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("chat_members")
+        .select("chat_id, user_id, profile:profiles!chat_members_user_id_fkey(display_name)")
+        .in("chat_id", scheduledChatIds);
+      if (error) throw error;
+      return data ?? [];
     },
   });
   const {
@@ -80,6 +161,18 @@ function CallsPage() {
     return [...new Map(records.map((record) => [record.id, record])).values()];
   }, [historyPages]);
   const chatById = useMemo(() => new Map(chats.map((chat) => [chat.chat_id, chat])), [chats]);
+  const scheduledMemberNames = useMemo(() => {
+    const namesByChat = new Map<string, string[]>();
+    for (const member of scheduledMembers) {
+      if (member.user_id === user?.id) continue;
+      const name = member.profile?.display_name?.trim();
+      if (!name) continue;
+      const names = namesByChat.get(member.chat_id) ?? [];
+      names.push(name);
+      namesByChat.set(member.chat_id, names);
+    }
+    return namesByChat;
+  }, [scheduledMembers, user?.id]);
   useEffect(() => {
     if (!user) return;
     const channel = supabase
@@ -102,6 +195,156 @@ function CallsPage() {
     }
     return history;
   }, [callType, history]);
+  function getCalendarEvent(
+    scheduled: Database["public"]["Tables"]["scheduled_calls"]["Row"],
+  ): ScheduledCallCalendarEvent | null {
+    const chat = chatById.get(scheduled.chat_id);
+    if (!chat) return null;
+    return {
+      id: scheduled.id,
+      chatId: scheduled.chat_id,
+      chatName: chatTitle(chat),
+      startsAt: scheduled.starts_at,
+      callType: scheduled.call_type === "video" ? "video" : "audio",
+      timeZone: scheduled.time_zone,
+    };
+  }
+  function editScheduledCall(scheduled: Database["public"]["Tables"]["scheduled_calls"]["Row"]) {
+    setEditingSchedule(scheduled);
+    setEditScheduleTime(toLocalDateTimeInput(new Date(scheduled.starts_at)));
+    setEditScheduleType(scheduled.call_type === "video" ? "video" : "audio");
+  }
+  async function saveScheduledCallEdit() {
+    if (!editingSchedule || scheduleActionBusy) return;
+    const startsAt = new Date(editScheduleTime);
+    if (!Number.isFinite(startsAt.getTime()) || startsAt.getTime() <= Date.now()) {
+      toast.error("Choose a future date and time");
+      return;
+    }
+    setScheduleActionBusy(true);
+    try {
+      const { error } = await supabase
+        .from("scheduled_calls")
+        .update({
+          starts_at: startsAt.toISOString(),
+          call_type: editScheduleType,
+          time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+        })
+        .eq("id", editingSchedule.id)
+        .eq("user_id", user?.id ?? "");
+      if (error) throw error;
+      await queryClient.invalidateQueries({ queryKey: ["scheduled-calls", user?.id] });
+      setEditingSchedule(null);
+      toast.success("Scheduled call updated");
+    } catch (error) {
+      toast.error("Could not update scheduled call", {
+        description: error instanceof Error ? error.message : "Please try again.",
+      });
+    } finally {
+      setScheduleActionBusy(false);
+    }
+  }
+  async function cancelScheduledCall(
+    scheduled: Database["public"]["Tables"]["scheduled_calls"]["Row"],
+  ) {
+    if (scheduleActionBusy) return;
+    setScheduleActionBusy(true);
+    try {
+      const { error } = await supabase
+        .from("scheduled_calls")
+        .delete()
+        .eq("id", scheduled.id)
+        .eq("user_id", user?.id ?? "");
+      if (error) throw error;
+      await queryClient.invalidateQueries({ queryKey: ["scheduled-calls", user?.id] });
+      toast.success("Scheduled call cancelled");
+    } catch (error) {
+      toast.error("Could not cancel scheduled call", {
+        description: error instanceof Error ? error.message : "Please try again.",
+      });
+    } finally {
+      setScheduleActionBusy(false);
+    }
+  }
+  async function startScheduledCall(
+    scheduled: Database["public"]["Tables"]["scheduled_calls"]["Row"],
+  ) {
+    const chat = chatById.get(scheduled.chat_id);
+    if (!chat || scheduleActionBusy) {
+      toast.error("This conversation is no longer available for calls");
+      return;
+    }
+    setScheduleActionBusy(true);
+    try {
+      const { data: callable, error } = await supabase.rpc("is_chat_callable", {
+        _chat_id: scheduled.chat_id,
+      });
+      if (error) throw error;
+      if (!callable)
+        throw new Error("Chat membership, account status, or call permissions changed.");
+      setActiveCall({
+        chat,
+        mode: scheduled.call_type === "video" ? "video" : "audio",
+      });
+    } catch (error) {
+      toast.error("Could not start this scheduled call", {
+        description: error instanceof Error ? error.message : "Please try again.",
+      });
+    } finally {
+      setScheduleActionBusy(false);
+    }
+  }
+  function openScheduledCalendar(
+    scheduled: Database["public"]["Tables"]["scheduled_calls"]["Row"],
+    provider: "google" | "outlook",
+  ) {
+    const event = getCalendarEvent(scheduled);
+    if (!event) {
+      toast.error("This conversation is no longer available");
+      return;
+    }
+    window.open(getCalendarProviderUrl(event, provider), "_blank", "noopener,noreferrer");
+  }
+  function downloadScheduledCall(
+    scheduled: Database["public"]["Tables"]["scheduled_calls"]["Row"],
+  ) {
+    const event = getCalendarEvent(scheduled);
+    if (!event) {
+      toast.error("This conversation is no longer available");
+      return;
+    }
+    downloadScheduledCallIcs(event);
+  }
+  async function shareScheduledCall(
+    scheduled: Database["public"]["Tables"]["scheduled_calls"]["Row"],
+  ) {
+    const event = getCalendarEvent(scheduled);
+    if (!event) {
+      toast.error("This conversation is no longer available");
+      return;
+    }
+    const url = getScheduledCallLink(event);
+    try {
+      if (typeof navigator.share === "function") {
+        await navigator.share({
+          title: `PingChat call: ${event.chatName}`,
+          text: `${event.callType === "video" ? "Video" : "Voice"} call · ${new Date(event.startsAt).toLocaleString()}`,
+          url,
+        });
+      } else {
+        await navigator.clipboard.writeText(url);
+        toast.success("Scheduled call link copied");
+      }
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      try {
+        await navigator.clipboard.writeText(url);
+        toast.success("Scheduled call link copied");
+      } catch {
+        toast.error("Could not share the scheduled call link");
+      }
+    }
+  }
   const formatDuration = (seconds: number) => {
     const safeSeconds = Math.max(0, Math.floor(seconds || 0));
     const hours = Math.floor(safeSeconds / 3600);
@@ -210,6 +453,128 @@ function CallsPage() {
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 md:px-8">
           <section className="mx-auto max-w-3xl">
+            <section className="mb-8">
+              <div className="mb-3">
+                <h2 className="font-semibold">Scheduled calls</h2>
+                <p className="text-sm text-muted-foreground">
+                  Private to you until you share a calendar event or call link.
+                </p>
+              </div>
+              {isScheduledCallsLoading ? (
+                <p className="rounded-xl border px-4 py-8 text-center text-sm text-muted-foreground">
+                  Loading scheduled calls…
+                </p>
+              ) : isScheduledCallsError ? (
+                <div className="rounded-xl border border-destructive/30 px-4 py-8 text-center text-sm">
+                  Could not load scheduled calls. Try refreshing this page.
+                </div>
+              ) : scheduledCalls.length === 0 ? (
+                <div className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
+                  No upcoming scheduled calls.
+                </div>
+              ) : (
+                <div className="divide-y rounded-xl border bg-card">
+                  {scheduledCalls.map((scheduled) => {
+                    const chat = chatById.get(scheduled.chat_id);
+                    return (
+                      <article key={scheduled.id} className="space-y-3 p-4">
+                        <div className="flex items-center gap-3">
+                          <UserAvatar
+                            bucket={chat?.chat_type === "group" ? "chat-media" : "avatars"}
+                            path={chat ? chatAvatarPath(chat) : null}
+                            name={chat ? chatTitle(chat) : "Unavailable conversation"}
+                            className="h-10 w-10"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-medium">
+                              {chat ? chatTitle(chat) : "Unavailable conversation"}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {scheduled.call_type === "video" ? "Video" : "Voice"} call ·{" "}
+                              {new Date(scheduled.starts_at).toLocaleString([], {
+                                timeZone: scheduled.time_zone,
+                              })}{" "}
+                              ({scheduled.time_zone})
+                            </p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              Participants:{" "}
+                              {chat?.chat_type === "group"
+                                ? scheduledMemberNames.get(scheduled.chat_id)?.join(", ") ||
+                                  "Group members"
+                                : chat
+                                  ? chatTitle(chat)
+                                  : "Unavailable"}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            size="sm"
+                            onClick={() => void startScheduledCall(scheduled)}
+                            disabled={scheduleActionBusy || !chat}
+                          >
+                            {scheduled.call_type === "video" ? (
+                              <Video className="mr-2 h-4 w-4" />
+                            ) : (
+                              <Phone className="mr-2 h-4 w-4" />
+                            )}
+                            Start call
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => editScheduledCall(scheduled)}
+                            disabled={scheduleActionBusy}
+                          >
+                            <Pencil className="mr-2 h-4 w-4" /> Edit
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void cancelScheduledCall(scheduled)}
+                            disabled={scheduleActionBusy}
+                          >
+                            <Trash2 className="mr-2 h-4 w-4" /> Cancel
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => void shareScheduledCall(scheduled)}
+                            disabled={!chat}
+                          >
+                            <Share2 className="mr-2 h-4 w-4" /> Share link
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => openScheduledCalendar(scheduled, "google")}
+                            disabled={!chat}
+                          >
+                            <ExternalLink className="mr-2 h-4 w-4" /> Google
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => openScheduledCalendar(scheduled, "outlook")}
+                            disabled={!chat}
+                          >
+                            <ExternalLink className="mr-2 h-4 w-4" /> Outlook
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => downloadScheduledCall(scheduled)}
+                            disabled={!chat}
+                          >
+                            <Download className="mr-2 h-4 w-4" /> .ics
+                          </Button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h2 className="font-semibold">Call history</h2>
@@ -310,6 +675,65 @@ function CallsPage() {
           </section>
         </div>
       </div>
+      <Dialog
+        open={!!editingSchedule}
+        onOpenChange={(open) => !scheduleActionBusy && !open && setEditingSchedule(null)}
+      >
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Edit scheduled call</DialogTitle>
+            <DialogDescription>
+              Changes are saved to your private PingChat schedule. Update any external calendar
+              event separately if you already added it.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-2">
+              <Label htmlFor="edit-scheduled-call-time">Date and time</Label>
+              <Input
+                id="edit-scheduled-call-time"
+                type="datetime-local"
+                min={toLocalDateTimeInput(new Date())}
+                value={editScheduleTime}
+                onChange={(event) => setEditScheduleTime(event.target.value)}
+              />
+            </div>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant={editScheduleType === "audio" ? "default" : "outline"}
+                onClick={() => setEditScheduleType("audio")}
+              >
+                Voice
+              </Button>
+              <Button
+                type="button"
+                variant={editScheduleType === "video" ? "default" : "outline"}
+                onClick={() => setEditScheduleType("video")}
+              >
+                Video
+              </Button>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setEditingSchedule(null)}
+              disabled={scheduleActionBusy}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void saveScheduledCallEdit()}
+              disabled={scheduleActionBusy || !editScheduleTime}
+            >
+              {scheduleActionBusy ? "Saving…" : "Save changes"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {activeCall ? (
         <CallPanel
           key={`${activeCall.chat.chat_id}-${activeCall.mode}`}

@@ -23,9 +23,10 @@ import { cn } from "@/lib/utils";
 
 const searchSchema = (
   search: Record<string, unknown>,
-): { chat?: string | undefined; invite?: string | undefined } => ({
+): { chat?: string | undefined; invite?: string | undefined; scheduledCall?: string | undefined } => ({
   chat: typeof search["chat"] === "string" ? search["chat"] : undefined,
   invite: typeof search["invite"] === "string" ? search["invite"] : undefined,
+  scheduledCall: typeof search["scheduledCall"] === "string" ? search["scheduledCall"] : undefined,
 });
 
 export const Route = createFileRoute("/_authenticated/chat")({
@@ -52,7 +53,7 @@ export const Route = createFileRoute("/_authenticated/chat")({
 });
 
 function ChatPage() {
-  const { chat: activeChatId, invite } = Route.useSearch();
+  const { chat: activeChatId, invite, scheduledCall } = Route.useSearch();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user, loading: authLoading } = useAuthUser();
@@ -290,6 +291,7 @@ function ChatPage() {
               onlineIds={onlineIds}
               onBack={clearChat}
               onLeftOrDeleted={clearChat}
+              {...(scheduledCall ? { scheduledCallId: scheduledCall } : {})}
             />
           ) : (
             <NoChatSelected />

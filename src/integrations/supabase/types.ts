@@ -260,6 +260,7 @@ export type Database = {
           created_at: string;
           created_by: string | null;
           direct_key: string | null;
+          disappearing_after_seconds: number;
           id: string;
           last_message_at: string;
           name: string | null;
@@ -270,6 +271,7 @@ export type Database = {
           created_at?: string;
           created_by?: string | null;
           direct_key?: string | null;
+          disappearing_after_seconds?: number;
           id?: string;
           last_message_at?: string;
           name?: string | null;
@@ -280,6 +282,7 @@ export type Database = {
           created_at?: string;
           created_by?: string | null;
           direct_key?: string | null;
+          disappearing_after_seconds?: number;
           id?: string;
           last_message_at?: string;
           name?: string | null;
@@ -294,6 +297,18 @@ export type Database = {
             referencedColumns: ["id"];
           },
         ];
+      };
+      chat_member_settings: {
+        Row: { chat_id: string; user_id: string; muted_until: string | null; is_favorite: boolean; favorite_position: number; list_name: string; theme: string; background_image_path: string | null; background_position_x: number; background_position_y: number; background_zoom: number; background_fit: "cover" | "contain"; background_overlay_opacity: number; updated_at: string };
+        Insert: { chat_id: string; user_id: string; muted_until?: string | null; is_favorite?: boolean; favorite_position?: number; list_name?: string; theme?: string; background_image_path?: string | null; background_position_x?: number; background_position_y?: number; background_zoom?: number; background_fit?: "cover" | "contain"; background_overlay_opacity?: number; updated_at?: string };
+        Update: { chat_id?: string; user_id?: string; muted_until?: string | null; is_favorite?: boolean; favorite_position?: number; list_name?: string; theme?: string; background_image_path?: string | null; background_position_x?: number; background_position_y?: number; background_zoom?: number; background_fit?: "cover" | "contain"; background_overlay_opacity?: number; updated_at?: string };
+        Relationships: [];
+      };
+      scheduled_calls: {
+        Row: { id: string; chat_id: string; user_id: string; starts_at: string; call_type: string; time_zone: string; created_at: string };
+        Insert: { id?: string; chat_id: string; user_id: string; starts_at: string; call_type: string; time_zone?: string; created_at?: string };
+        Update: { id?: string; chat_id?: string; user_id?: string; starts_at?: string; call_type?: string; time_zone?: string; created_at?: string };
+        Relationships: [];
       };
       message_receipts: {
         Row: {
@@ -338,6 +353,7 @@ export type Database = {
           created_at: string;
           deleted_at: string | null;
           edited_at: string | null;
+          expires_at: string | null;
           forwarded_from_id: string | null;
           id: string;
           reply_to_id: string | null;
@@ -350,6 +366,7 @@ export type Database = {
           created_at?: string;
           deleted_at?: string | null;
           edited_at?: string | null;
+          expires_at?: string | null;
           forwarded_from_id?: string | null;
           id?: string;
           reply_to_id?: string | null;
@@ -362,6 +379,7 @@ export type Database = {
           created_at?: string;
           deleted_at?: string | null;
           edited_at?: string | null;
+          expires_at?: string | null;
           forwarded_from_id?: string | null;
           id?: string;
           reply_to_id?: string | null;
@@ -562,6 +580,12 @@ export type Database = {
           unread_count: number;
         }[];
       };
+      set_chat_disappearing: { Args: { _chat_id: string; _seconds: number }; Returns: undefined };
+      get_scheduled_call_for_member: {
+        Args: { _scheduled_call_id: string };
+        Returns: { id: string; chat_id: string; starts_at: string; call_type: string; time_zone: string }[];
+      };
+      is_chat_callable: { Args: { _chat_id: string }; Returns: boolean };
       get_my_account_status: { Args: never; Returns: string };
       is_phone_available: { Args: { _phone: string }; Returns: boolean };
       is_username_available: { Args: { _username: string }; Returns: boolean };

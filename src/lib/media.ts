@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 
 import type { MessageType } from "./types";
 
-export type MediaBucket = "avatars" | "chat-media";
+export type MediaBucket = "avatars" | "chat-media" | "chat-backgrounds";
 
 const SIGNED_URL_TTL = 60 * 60; // seconds
 

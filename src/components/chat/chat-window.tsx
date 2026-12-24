@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  CalendarPlus,
   Info,
+  ExternalLink,
   Languages,
   Loader2,
   MoreVertical,
@@ -15,6 +17,7 @@ import {
   Pin,
   PinOff,
   Search,
+  Trash2,
   Video as VideoIcon,
 } from "lucide-react";
 
@@ -26,8 +29,10 @@ import {
   DialogContent,
   DialogDescription,
   DialogHeader,
+  DialogFooter,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
@@ -44,11 +49,14 @@ import {
   formatLastSeen,
   typePreview,
 } from "@/lib/chat-utils";
-import { detectMessageType, uploadChatFile } from "@/lib/media";
+import { detectMessageType, uploadChatFile, useSignedUrl } from "@/lib/media";
 import { playMessageSound } from "@/lib/notify";
 import type { CallHistory, ChatMember, ChatMessage, ChatOverview, Profile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useTranslationPreference } from "@/lib/translation-preference";
+import { chatThemePresets } from "@/lib/chat-themes";
+import { downloadScheduledCallIcs, getCalendarProviderUrl, toLocalDateTimeInput, type ScheduledCallCalendarEvent } from "@/lib/scheduled-call-calendar";
+import { useTheme } from "@/lib/theme";
 
 import { CallPanel, type CallMode } from "./call-panel";
 import { ForwardDialog, InfoSheet } from "./chat-panels";
@@ -56,11 +64,17 @@ import { Composer } from "./composer";
 import { MessageBubble } from "./message-bubble";
 import { MessagesSkeleton } from "./skeletons";
 import { UserAvatar } from "./user-avatar";
-import { ThemePickerDialog } from "./theme-picker-dialog";
+import { ChatThemeDialog, type ChatThemeSettings } from "./chat-theme-dialog";
 import { TranslationLanguagePicker } from "./translation-language-picker";
 
 const MESSAGE_SELECT =
   "*, attachments(*), reactions(*), receipts:message_receipts(user_id, status), sender:profiles!messages_sender_id_fkey(display_name, avatar_url)";
+
+function isMessageExpired(expiresAt: string | null | undefined, now = Date.now()): boolean {
+  if (!expiresAt) return false;
+  const timestamp = Date.parse(expiresAt);
+  return Number.isFinite(timestamp) && timestamp <= now;
+}
 
 interface ChatWindowProps {
   chat: ChatOverview;
@@ -68,20 +82,30 @@ interface ChatWindowProps {
   onlineIds: Set<string>;
   onBack: () => void;
   onLeftOrDeleted: () => void;
+  scheduledCallId?: string;
 }
 
 /** The open conversation: header, realtime messages, typing, composer. */
-export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted }: ChatWindowProps) {
+export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted, scheduledCallId }: ChatWindowProps) {
   const queryClient = useQueryClient();
   const myId = profile.id;
   const chatId = chat.chat_id;
   const isGroup = chat.chat_type === "group";
+  const { theme: colorMode } = useTheme();
 
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
-  const [themeOpen, setThemeOpen] = useState(false);
+  const [chatThemeDialogOpen, setChatThemeDialogOpen] = useState(false);
+  const [scheduledCallDismissed, setScheduledCallDismissed] = useState(false);
+  const [disappearingDialogOpen, setDisappearingDialogOpen] = useState(false);
+  const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false);
+  const [scheduleTime, setScheduleTime] = useState("");
+  const [scheduleType, setScheduleType] = useState<"audio" | "video">("audio");
+  const [scheduleTimeZone, setScheduleTimeZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+  const [scheduleBusy, setScheduleBusy] = useState(false);
+  const [scheduleCreatedId, setScheduleCreatedId] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [startCall, setStartCall] = useState<CallMode | null>(null);
   const [typingMap, setTypingMap] = useState<Map<string, string>>(new Map());
@@ -91,6 +115,42 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted }
   const scrollRef = useRef<HTMLDivElement>(null);
   const { targetLanguage, setTargetLanguage } = useTranslationPreference();
   const [translationSettingsOpen, setTranslationSettingsOpen] = useState(false);
+
+  const { data: personalSettings } = useQuery({
+    queryKey: ["chat-member-settings", myId, chatId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("chat_member_settings")
+        .select("theme, background_image_path, background_position_x, background_position_y, background_zoom, background_fit, background_overlay_opacity")
+        .eq("chat_id", chatId)
+        .eq("user_id", myId)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+  const customBackgroundUrl = useSignedUrl("chat-backgrounds", personalSettings?.background_image_path);
+  const { data: scheduledCallResult, isLoading: scheduledCallLoading, isError: scheduledCallError } = useQuery({
+    queryKey: ["scheduled-call-link", scheduledCallId],
+    enabled: !!scheduledCallId && !scheduledCallDismissed,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("get_scheduled_call_for_member", {
+        _scheduled_call_id: scheduledCallId!,
+      });
+      if (error) throw error;
+      return data?.[0] ?? null;
+    },
+    retry: 1,
+  });
+  const scheduledCallLink = scheduledCallResult?.chat_id === chatId ? scheduledCallResult : null;
+  const { data: chatSettings } = useQuery({
+    queryKey: ["chat-settings", chatId],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("chats").select("disappearing_after_seconds").eq("id", chatId).single();
+      if (error) throw error;
+      return data;
+    },
+  });
 
   const {
     data: messages,
@@ -131,6 +191,34 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted }
     },
   });
 
+  useEffect(() => {
+    if (!messages?.length) return;
+    let timer: number | undefined;
+    const removeExpired = (now: number) => {
+      queryClient.setQueriesData<ChatMessage[]>({ queryKey: ["messages", chatId] }, (cached) =>
+        cached?.filter((message) => !isMessageExpired(message.expires_at, now)),
+      );
+    };
+    const scheduleNext = (now: number) => {
+      const nextExpiry = messages.reduce((soonest, message) => {
+        if (!message.expires_at) return soonest;
+        const timestamp = Date.parse(message.expires_at);
+        return Number.isFinite(timestamp) && timestamp > now ? Math.min(soonest, timestamp) : soonest;
+      }, Number.POSITIVE_INFINITY);
+      if (!Number.isFinite(nextExpiry)) return;
+      timer = window.setTimeout(() => {
+        const now = Date.now();
+        removeExpired(now);
+        void queryClient.invalidateQueries({ queryKey: ["chat-overview"] });
+        scheduleNext(now);
+      }, Math.max(1, Math.min(nextExpiry - now, 2_147_483_647)));
+    };
+    const now = Date.now();
+    if (messages.some((message) => isMessageExpired(message.expires_at, now))) removeExpired(now);
+    scheduleNext(now);
+    return () => { if (timer !== undefined) window.clearTimeout(timer); };
+  }, [chatId, messages, queryClient]);
+
   const { data: callHistory = [] } = useQuery({
     queryKey: ["call-history", chatId],
     queryFn: async () => {
@@ -163,6 +251,9 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted }
     () => (members ?? []).filter((m) => m.user_id !== myId),
     [members, myId],
   );
+
+  const isAdmin = members?.some((member) => member.user_id === myId && member.role === "admin") ?? false;
+  useEffect(() => { setScheduledCallDismissed(false); }, [scheduledCallId]);
 
   // Realtime: new/edited/deleted messages, receipts, reactions, typing.
   useEffect(() => {
@@ -201,6 +292,11 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted }
           filter: `chat_id=eq.${chatId}`,
         },
         () => void queryClient.invalidateQueries({ queryKey: ["members", chatId] }),
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "chats", filter: `id=eq.${chatId}` },
+        () => void queryClient.invalidateQueries({ queryKey: ["chat-settings", chatId] }),
       )
       .on(
         "postgres_changes",
@@ -304,6 +400,104 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted }
         chat_id: chatId,
       })),
     );
+  }
+
+  async function updatePersonalSettings(patch: Partial<ChatThemeSettings>): Promise<boolean> {
+    const { data, error } = await supabase
+      .from("chat_member_settings")
+      .upsert({ chat_id: chatId, user_id: myId, ...patch }, { onConflict: "chat_id,user_id" })
+      .select("theme, background_image_path, background_position_x, background_position_y, background_zoom, background_fit, background_overlay_opacity")
+      .single();
+    if (error) {
+      toast.error("Could not save this chat theme", { description: error.message });
+      return false;
+    }
+    queryClient.setQueryData(["chat-member-settings", myId, chatId], data);
+    return true;
+  }
+
+  async function changeDisappearingDuration(seconds: number) {
+    const { error } = await supabase.rpc("set_chat_disappearing", { _chat_id: chatId, _seconds: seconds });
+    if (error) {
+      toast.error("Could not change disappearing messages", { description: error.message });
+      return;
+    }
+    queryClient.setQueryData(["chat-settings", chatId], { disappearing_after_seconds: seconds });
+    setDisappearingDialogOpen(false);
+    toast.success(seconds ? "Disappearing messages enabled for new messages" : "Disappearing messages turned off");
+  }
+
+  function startCallWithPeer(mode: CallMode) { setStartCall(mode); }
+
+  async function scheduleCall() {
+    const date = new Date(scheduleTime);
+    if (!Number.isFinite(date.getTime()) || date.getTime() <= Date.now() || scheduleBusy) {
+      toast.error("Choose a future date and time");
+      return;
+    }
+    setScheduleBusy(true);
+    try {
+      const callType = scheduleType;
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+      const { data: callable, error: callableError } = await supabase.rpc("is_chat_callable", {
+        _chat_id: chatId,
+      });
+      if (callableError) throw callableError;
+      if (!callable)
+        throw new Error("Chat membership, account status, or call permissions changed.");
+      const { data, error } = await supabase
+        .from("scheduled_calls")
+        .insert({
+          chat_id: chatId,
+          user_id: myId,
+          starts_at: date.toISOString(),
+          call_type: callType,
+          time_zone: timeZone,
+        })
+        .select("id")
+        .single();
+      if (error) throw error;
+      const calendarEvent: ScheduledCallCalendarEvent = {
+        id: data.id,
+        chatId,
+        chatName: chatTitle(chat),
+        startsAt: date.toISOString(),
+        callType,
+        timeZone,
+      };
+      setScheduleCreatedId(data.id);
+      setScheduleTimeZone(timeZone);
+      downloadScheduledCallIcs(calendarEvent);
+      await queryClient.invalidateQueries({ queryKey: ["scheduled-calls", myId] });
+      toast.success("Scheduled call saved", {
+        description:
+          "An .ics calendar file was downloaded. You can also add this event to Google Calendar or Outlook.",
+      });
+    } catch {
+      toast.error("Could not schedule call", {
+        description: "Check your connection and try again.",
+      });
+    } finally {
+      setScheduleBusy(false);
+    }
+  }
+
+  function openScheduledCalendar(provider: "google" | "outlook") {
+    if (!scheduleCreatedId) return;
+    const date = new Date(scheduleTime);
+    if (!Number.isFinite(date.getTime())) return;
+    const url = getCalendarProviderUrl(
+      {
+        id: scheduleCreatedId,
+        chatId,
+        chatName: chatTitle(chat),
+        startsAt: date.toISOString(),
+        callType: scheduleType,
+        timeZone: scheduleTimeZone,
+      },
+      provider,
+    );
+    window.open(url, "_blank", "noopener,noreferrer");
   }
 
   async function handleSend(text: string, files: File[]) {
@@ -462,12 +656,13 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted }
 
   const typingNames = [...typingMap.values()];
   const normalizedSearch = messageSearch.trim().toLowerCase();
+  const availableMessages = (messages ?? []).filter((message) => !isMessageExpired(message.expires_at));
   const visibleMessages = normalizedSearch
-    ? (messages ?? []).filter((message) => {
+    ? availableMessages.filter((message) => {
         const replyText = message.reply_to?.content ?? "";
         return `${message.content} ${replyText}`.toLowerCase().includes(normalizedSearch);
       })
-    : (messages ?? []);
+    : availableMessages;
   const online = !isGroup && chat.other_user_id ? onlineIds.has(chat.other_user_id) : false;
   const subtitle = typingNames.length
     ? isGroup
@@ -609,6 +804,19 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted }
               <Info className="mr-2 h-4 w-4" />
               {isGroup ? "Group info" : "Contact info"}
             </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setChatThemeDialogOpen(true)}>
+              <Palette className="mr-2 h-4 w-4" /> Chat theme
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setDisappearingDialogOpen(true)}>
+              <Trash2 className="mr-2 h-4 w-4" /> Disappearing messages
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => {
+              setScheduleCreatedId(null);
+              setScheduleTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+              setScheduleDialogOpen(true);
+            }}>
+              <CalendarPlus className="mr-2 h-4 w-4" /> Schedule call
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void togglePin()}>
               {chat.pinned_at ? (
                 <PinOff className="mr-2 h-4 w-4" />
@@ -617,7 +825,7 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted }
               )}
               {chat.pinned_at ? "Unpin conversation" : "Pin conversation"}
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setThemeOpen(true)}>
+            <DropdownMenuItem onSelect={() => setChatThemeDialogOpen(true)}>
               <Palette className="mr-2 h-4 w-4" />
               Chat theme
             </DropdownMenuItem>
@@ -655,7 +863,183 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted }
           </span>
         </div>
       ) : null}
-      <ThemePickerDialog open={themeOpen} onOpenChange={setThemeOpen} />
+      <ChatThemeDialog
+        open={chatThemeDialogOpen}
+        onOpenChange={setChatThemeDialogOpen}
+        userId={myId}
+        settings={personalSettings}
+        onSave={updatePersonalSettings}
+      />
+      <Dialog
+        open={!!scheduledCallId && !scheduledCallDismissed}
+        onOpenChange={(open) => {
+          if (!open) setScheduledCallDismissed(true);
+        }}
+      >
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Scheduled PingChat call</DialogTitle>
+            <DialogDescription>
+              This link is checked against chat membership, account status, and call availability.
+              It will not start a call until you choose Start.
+            </DialogDescription>
+          </DialogHeader>
+          {scheduledCallLoading ? (
+            <p className="text-sm text-muted-foreground">Checking scheduled call…</p>
+          ) : scheduledCallError || !scheduledCallLink ? (
+            <p className="text-sm text-destructive">
+              This scheduled call is invalid, cancelled, expired, or unavailable to your account.
+            </p>
+          ) : (
+            <div className="space-y-1 rounded-lg border p-3 text-sm">
+              <p className="font-medium">
+                {scheduledCallLink.call_type === "video" ? "Video call" : "Voice call"} ·{" "}
+                {new Date(scheduledCallLink.starts_at).toLocaleString([], {
+                  timeZone: scheduledCallLink.time_zone,
+                })}
+              </p>
+              <p className="text-xs text-muted-foreground">{chatTitle(chat)}</p>
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setScheduledCallDismissed(true)}>
+              Close
+            </Button>
+            {scheduledCallLink ? (
+              <Button
+                type="button"
+                onClick={() => {
+                  startCallWithPeer(scheduledCallLink.call_type === "video" ? "video" : "audio");
+                  setScheduledCallDismissed(true);
+                }}
+                >
+                Start {scheduledCallLink.call_type === "video" ? "video" : "voice"} call
+              </Button>
+            ) : null}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={disappearingDialogOpen} onOpenChange={setDisappearingDialogOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Disappearing messages</DialogTitle>
+            <DialogDescription>
+              Applies to new messages in this chat.{" "}
+              {isGroup && !isAdmin ? "Only group admins can change this setting." : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2">
+            {[
+              { label: "Off", seconds: 0 },
+              { label: "1 hour", seconds: 3600 },
+              { label: "24 hours", seconds: 86400 },
+              { label: "7 days", seconds: 604800 },
+              { label: "90 days", seconds: 7776000 },
+            ].map((option) => (
+              <Button
+                key={option.seconds}
+                variant={
+                  (chatSettings?.disappearing_after_seconds ?? 0) === option.seconds
+                    ? "default"
+                    : "outline"
+                }
+                className="justify-start"
+                disabled={isGroup && !isAdmin}
+                onClick={() => void changeDisappearingDuration(option.seconds)}
+              >
+                {option.label}
+              </Button>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={scheduleDialogOpen}
+        onOpenChange={(open) => !scheduleBusy && setScheduleDialogOpen(open)}
+      >
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Schedule a call</DialogTitle>
+            <DialogDescription>
+              Saves a private scheduled call and offers calendar links. No call starts until you
+              choose to start it.
+            </DialogDescription>
+          </DialogHeader>
+          {scheduleCreatedId ? (
+            <div className="space-y-3 rounded-lg border p-3">
+              <p className="text-sm font-medium">Scheduled call saved for your account.</p>
+              <p className="text-xs text-muted-foreground">
+                The downloaded calendar file includes a unique PingChat link. Calendar providers can
+                open through your browser.
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => openScheduledCalendar("google")}
+                >
+                  <ExternalLink className="mr-2 h-4 w-4" /> Google Calendar
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => openScheduledCalendar("outlook")}
+                >
+                  <ExternalLink className="mr-2 h-4 w-4" /> Outlook
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="space-y-2">
+                <Label htmlFor="scheduled-call-time">Date and time</Label>
+                <Input
+                  id="scheduled-call-time"
+                  type="datetime-local"
+                  min={toLocalDateTimeInput(new Date())}
+                  value={scheduleTime}
+                  onChange={(event) => setScheduleTime(event.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Local time zone:{" "}
+                  {Intl.DateTimeFormat().resolvedOptions().timeZone || "device time"}
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant={scheduleType === "audio" ? "default" : "outline"}
+                  onClick={() => setScheduleType("audio")}
+                >
+                  Voice
+                </Button>
+                <Button
+                  type="button"
+                  variant={scheduleType === "video" ? "default" : "outline"}
+                  onClick={() => setScheduleType("video")}
+                >
+                  Video
+                </Button>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setScheduleDialogOpen(false)}
+              disabled={scheduleBusy}
+            >
+              {scheduleCreatedId ? "Done" : "Cancel"}
+            </Button>
+            {!scheduleCreatedId ? (
+              <Button onClick={() => void scheduleCall()} disabled={scheduleBusy || !scheduleTime}>
+                {scheduleBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null} Add to
+                calendar
+              </Button>
+            ) : null}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={translationSettingsOpen} onOpenChange={setTranslationSettingsOpen}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
@@ -677,6 +1061,18 @@ export function ChatWindow({ chat, profile, onlineIds, onBack, onLeftOrDeleted }
       <div
         ref={scrollRef}
         className="chat-wallpaper min-h-0 flex-1 overflow-y-auto overscroll-contain chat-scrollbar"
+        style={(() => {
+          const preset = chatThemePresets.find((item) => item.value === (personalSettings?.theme ?? "default"));
+          const style: CSSProperties = { backgroundColor: preset?.[colorMode] ?? (colorMode === "dark" ? "#20211f" : "#f3ead7") };
+          if (customBackgroundUrl) {
+            const opacity = personalSettings?.background_overlay_opacity ?? 0.3;
+            style.backgroundImage = `linear-gradient(rgba(15, 23, 42, ${opacity}), rgba(15, 23, 42, ${opacity})), url("${customBackgroundUrl}")`;
+            style.backgroundPosition = `${personalSettings?.background_position_x ?? 50}% ${personalSettings?.background_position_y ?? 50}%`;
+            style.backgroundSize = (personalSettings?.background_zoom ?? 1) === 1 ? (personalSettings?.background_fit ?? "cover") : `${(personalSettings?.background_zoom ?? 1) * 100}% auto`;
+            style.backgroundRepeat = "no-repeat";
+          }
+          return style;
+        })()}
       >
         {isLoading ? (
           <MessagesSkeleton />
