@@ -65,7 +65,12 @@ function ChatPage() {
   } = useProfile(user?.id);
   const onlineIds = usePresence(user?.id);
 
-  const { data: chats, isLoading } = useQuery({
+  const {
+    data: chats,
+    isLoading,
+    error: chatsError,
+    refetch: refetchChats,
+  } = useQuery({
     queryKey: ["chat-overview", user?.id],
     enabled: !!user,
     queryFn: async () => {
@@ -277,6 +282,8 @@ function ChatPage() {
             profile={profile}
             chats={chatsWithPreferences}
             loading={isLoading}
+            chatsError={chatsError}
+            onRetryChats={() => void refetchChats()}
             activeChatId={activeChatId}
             onlineIds={onlineIds}
             onSelect={selectChat}

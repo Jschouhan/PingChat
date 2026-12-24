@@ -48,6 +48,8 @@ interface ChatSidebarProps {
   profile: Profile;
   chats: ChatOverview[] | undefined;
   loading: boolean;
+  chatsError?: unknown;
+  onRetryChats?: () => void;
   activeChatId: string | undefined;
   onlineIds: Set<string>;
   onSelect: (chatId: string) => void;
@@ -58,6 +60,8 @@ export function ChatSidebar({
   profile,
   chats,
   loading,
+  chatsError,
+  onRetryChats,
   activeChatId,
   onlineIds,
   onSelect,
@@ -257,6 +261,13 @@ export function ChatSidebar({
         ) : null}
         {loading ? (
           <ChatListSkeleton />
+        ) : chatsError ? (
+          <div className="flex flex-col items-center gap-3 px-5 py-8 text-center">
+            <p className="text-sm text-muted-foreground">Conversations could not be loaded.</p>
+            <Button variant="outline" size="sm" onClick={onRetryChats}>
+              Retry
+            </Button>
+          </div>
         ) : filtered.length === 0 ? (
           search.trim() ? (
             <NoSearchResults term={search.trim()} />
